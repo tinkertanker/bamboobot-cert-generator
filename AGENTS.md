@@ -68,4 +68,3 @@ Tests must exercise the real module. Do not copy logic into a test file, and do 
 ## Docs
 
 - `TODO.md` is the open backlog. Update it when you finish or add a backlog item.
-- `docs/SAAS-ARCHITECTURE.md` and `docs/OSS-STRATEGY.md` are proposals for a possible public release, not a description of the current system.
