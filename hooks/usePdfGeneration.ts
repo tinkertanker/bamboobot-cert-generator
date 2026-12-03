@@ -1,7 +1,7 @@
 import { useState, useCallback } from "react";
-import { DEFAULT_FONT_SIZE } from "@/utils/constants";
 import type { TableData, Positions, PdfFile } from "@/types/certificate";
 import { getFontReferenceDimensions } from "@/utils/fontScale";
+import { toPdfEntries, toPdfPositions } from "@/utils/pdf-payload";
 
 export interface UsePdfGenerationProps {
   tableData: TableData[];
@@ -40,67 +40,8 @@ export function usePdfGeneration({
     { filename: string; url: string; originalIndex: number }[] | null
   >(null);
 
-  // Helper function to convert hex color to RGB array
-  const hexToRgb = useCallback((hex: string): [number, number, number] => {
-    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-    return result
-      ? [
-          parseInt(result[1], 16) / 255,
-          parseInt(result[2], 16) / 255,
-          parseInt(result[3], 16) / 255
-        ]
-      : [0, 0, 0]; // Default to black if parsing fails
-  }, []);
-
-  // Helper function to prepare data for API
-  const prepareDataForApi = useCallback(() => {
-    return tableData.map((row) => {
-      const entry: {
-        [key: string]: {
-          text: string;
-          color?: [number, number, number];
-        };
-      } = {};
-      Object.keys(row).forEach((key) => {
-        // Skip hidden fields
-        if (positions[key]?.isVisible === false) {
-          return;
-        }
-
-        const position = positions[key];
-        entry[key] = {
-          text: row[key],
-          color: position?.color
-            ? hexToRgb(position.color)
-            : hexToRgb("#000000")
-        };
-      });
-      return entry;
-    });
-  }, [tableData, positions, hexToRgb]);
-
-  // Helper function to prepare positions for API
-  const preparePositionsForApi = useCallback(() => {
-    return Object.fromEntries(
-      Object.entries(positions)
-        .filter(([, pos]) => pos.isVisible !== false) // Filter out hidden fields
-        .map(([key, pos]) => [
-          key,
-          {
-            x: pos.x / 100,
-            y: pos.y / 100,
-            fontSize: pos.fontSize || DEFAULT_FONT_SIZE,
-            font: pos.fontFamily || "Helvetica",
-            bold: pos.bold || false,
-            oblique: pos.italic || false,
-            alignment: pos.alignment || "left",
-            textMode: pos.textMode || "shrink",
-            width: pos.width || 90,
-            lineHeight: pos.lineHeight || 1.2
-          }
-        ])
-    );
-  }, [positions]);
+  const prepareDataForApi = useCallback(() => toPdfEntries(tableData, positions), [tableData, positions]);
+  const preparePositionsForApi = useCallback(() => toPdfPositions(positions), [positions]);
 
   // Helper function to get container dimensions
   // Font sizes are relative to a fixed reference width, not the live preview
