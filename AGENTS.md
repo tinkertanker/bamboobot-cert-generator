@@ -47,7 +47,7 @@ CI runs the Node application build (including the PDF worker), `npm test`, `npm 
 
 **Auth is enforced in middleware.** `middleware.ts` gates every page except `/` and every API except `/api/auth/*`, `/api/agent` and its descendants (which authenticate within each route), `/api/files/download` and cleanup calls carrying `CLEANUP_SECRET_KEY`. `REQUIRE_AUTH` is read at runtime and defaults to on in production and off in development. New API routes still need their own authorisation and rate limits (`lib/rate-limit.ts`, `lib/pdf/server-limits.ts`, `lib/email/abuse-controls.ts`), because the middleware only checks that someone is signed in. Most routes wrap their handler with `withFeatureGate` or `requireAuth`.
 
-**Admin areas.** `pages/admin/*` is the tier-based admin area (tiers: `free`, `plus`, `admin`, `super_admin`). `pages/dashboard.tsx` is a separate older page gated by `ADMIN_EMAILS`.
+**Admin areas.** `pages/admin/*` is the tier-based admin area (tiers: `free`, `plus`, `admin`, `super_admin`).
 
 **Dev Mode** (the checkbox in the editor's developer footer) loads a preset certificate and data, and only takes effect when `NODE_ENV=development`. The footer and its localStorage monitor are also shown to super admins in production.
 

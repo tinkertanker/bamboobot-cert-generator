@@ -136,7 +136,7 @@ and self-hosting details. The manual editor remains unchanged.
 
 - Set `REQUIRE_AUTH=true` to gate app pages and APIs behind login while keeping the public landing page available at `/`. This server-only setting is evaluated at runtime; production defaults to authentication enabled when it is omitted or invalid. Setting it to `false` removes the global middleware login wall, including from APIs; use it only in a trusted local environment. Only endpoints with their own authorization checks remain protected.
 - Configure Google provider in `.env` and set `NEXTAUTH_SECRET`.
-- The admin area at `/admin` is available to the `admin` and `super_admin` tiers. The older `/dashboard` page is gated separately by `ADMIN_EMAILS` (comma‑separated emails).
+- The admin area at `/admin` is available to the `admin` and `super_admin` tiers.
 - Admin tiers come from `SUPER_ADMIN_EMAILS` and `ADMIN_DOMAINS`. Removing an email or domain drops that user back to free on their next request; tiers a super admin sets in `/admin/users` are kept.
 
 Example env snippet:
@@ -146,9 +146,6 @@ REQUIRE_AUTH=true
 NEXTAUTH_SECRET=replace-with-random-string
 GOOGLE_CLIENT_ID=...apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=...
-
-# Admin access
-ADMIN_EMAILS=you@example.com, teammate@example.com
 ```
 
 ## Private file storage
