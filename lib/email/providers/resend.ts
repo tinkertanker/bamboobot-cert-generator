@@ -1,6 +1,6 @@
 import type { EmailParams, EmailResult, RateLimitInfo, EmailProvider } from '@/lib/email/types';
 import { providerRejectedError } from '@/lib/email/provider-errors';
-import { getSendTimeoutMs, getMaxPendingSends } from '@/lib/email/provider-limits';
+import { getSendTimeoutMs, SerialSendQueue } from '@/lib/email/provider-limits';
 import { isWorkers } from '@/lib/server/cloudflare';
 import { withWorkerProviderCapacity } from '@/lib/email/worker-provider';
 
@@ -8,8 +8,7 @@ export class ResendProvider implements EmailProvider {
   name = 'resend' as const;
   private apiKey: string | null = null;
   private request: typeof fetch = (...args) => fetch(...args);
-  private sendTail: Promise<void> = Promise.resolve();
-  private pendingSends = 0;
+  private sendQueue = new SerialSendQueue('resend');
   private rateLimit: RateLimitInfo = {
     limit: 2,
     remaining: 2,
@@ -32,51 +31,7 @@ export class ResendProvider implements EmailProvider {
       return withWorkerProviderCapacity(this.name, 1, this.rateLimit.limit,
         () => this.sendEmailLocked(params, AbortSignal.timeout(getSendTimeoutMs())));
     }
-    if (this.pendingSends >= getMaxPendingSends()) {
-      return {
-        id: '',
-        success: false,
-        error: 'PROVIDER_BUSY: retry shortly',
-        provider: 'resend'
-      };
-    }
-    this.pendingSends += 1;
-    const previous = this.sendTail;
-    let release!: () => void;
-    const current = new Promise<void>(resolve => {
-      release = resolve;
-    });
-    this.sendTail = previous.then(
-      () => current,
-      () => current
-    );
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), getSendTimeoutMs());
-    timeout.unref?.();
-    try {
-      const acquired = await Promise.race([
-        previous.then(
-          () => true,
-          () => true
-        ),
-        new Promise<boolean>(resolve => {
-          controller.signal.addEventListener('abort', () => resolve(false), { once: true });
-        })
-      ]);
-      if (!acquired) {
-        return {
-          id: '',
-          success: false,
-          error: 'PROVIDER_BUSY: timed out waiting to send',
-          provider: 'resend'
-        };
-      }
-      return await this.sendEmailLocked(params, controller.signal);
-    } finally {
-      clearTimeout(timeout);
-      release();
-      this.pendingSends -= 1;
-    }
+    return this.sendQueue.run(signal => this.sendEmailLocked(params, signal));
   }
 
   private async sendEmailLocked(params: EmailParams, signal: AbortSignal): Promise<EmailResult> {

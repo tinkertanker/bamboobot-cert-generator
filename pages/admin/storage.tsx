@@ -1,9 +1,5 @@
 import { GetServerSideProps } from 'next';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/pages/api/auth/[...nextauth]';
-import { prisma } from '@/lib/server/prisma';
-import { getTierLimits } from '@/types/user';
-import type { UserTier } from '@/types/user';
+import { getPageAdmin, redirectHome } from '@/lib/server/admin-page';
 import AdminLayout from '@/components/admin/AdminLayout';
 import Segmented from '@/components/admin/Segmented';
 import { useEffect, useMemo, useState } from 'react';
@@ -447,16 +443,8 @@ export default function StoragePage() {
 }
 
 export const getServerSideProps: GetServerSideProps = async (context) => {
-  const session = await getServerSession(context.req, context.res, authOptions);
-  if (!session?.user?.id) {
-    return { redirect: { destination: '/', permanent: false } } as const;
-  }
-
-  const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { tier: true } });
-  const limits = getTierLimits((user?.tier as UserTier) || 'free');
-  if (!limits.canAccessAdmin) {
-    return { redirect: { destination: '/', permanent: false } } as const;
-  }
+  const admin = await getPageAdmin(context);
+  if (!admin) return redirectHome;
 
   return { props: {} } as const;
 };

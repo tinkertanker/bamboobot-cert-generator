@@ -63,13 +63,6 @@ const TIER_LIMITS: Record<UserTier, TierLimits> = {
   },
 };
 
-export interface UserUsage {
-  dailyPdfCount: number;
-  dailyEmailCount: number;
-  projectCount: number;
-  lastReset: Date;
-}
-
 export interface UserWithTier {
   id: string;
   email: string | null;
@@ -82,34 +75,7 @@ export interface UserWithTier {
   lifetimeEmailCount: number;
 }
 
-export interface UsageAction {
-  action: 'pdf_generate' | 'email_send' | 'project_create' | 'project_delete';
-  metadata?: Record<string, unknown>;
-}
-
-export interface AuditAction {
-  action: 'user_upgrade' | 'user_downgrade' | 'user_delete' | 'project_delete' | 'project_transfer' | 'impersonate_start' | 'impersonate_end';
-  targetId?: string;
-  targetType?: 'user' | 'project';
-  metadata?: Record<string, unknown>;
-}
-
 // Helper functions
 export function getTierLimits(tier: UserTier): TierLimits {
   return TIER_LIMITS[tier];
-}
-
-export function getRemainingQuota(user: UserWithTier, action: 'pdf' | 'email'): number | null {
-  const limits = getTierLimits(user.tier);
-  
-  switch (action) {
-    case 'pdf':
-      if (limits.dailyPdfLimit === null) return null;
-      return Math.max(0, limits.dailyPdfLimit - user.dailyPdfCount);
-    case 'email':
-      if (limits.dailyEmailLimit === null) return null;
-      return Math.max(0, limits.dailyEmailLimit - user.dailyEmailCount);
-    default:
-      return 0;
-  }
 }

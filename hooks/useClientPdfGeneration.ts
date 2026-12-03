@@ -1,9 +1,9 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { ClientPdfGenerator } from '@/lib/pdf/client/pdf-generator-client';
 import { FeatureDetector } from '@/lib/pdf/client/feature-detection';
-import { DEFAULT_FONT_SIZE } from '@/utils/constants';
 import { getFontReferenceDimensions } from '@/utils/fontScale';
-import type { TableData, Positions, PdfFile, FontFamily } from '@/types/certificate';
+import { toPdfEntries, toPdfPositions } from '@/utils/pdf-payload';
+import type { TableData, Positions, PdfFile } from '@/types/certificate';
 import {
   assessIndividualPdfCapacity,
   estimateTemplateBytes,
@@ -108,73 +108,8 @@ export function useClientPdfGeneration({
     blobUrlsRef.current = [];
   }, []);
 
-  // Helper function to convert hex color to RGB array
-  const hexToRgb = useCallback((hex: string): [number, number, number] => {
-    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-    return result
-      ? [
-          parseInt(result[1], 16) / 255,
-          parseInt(result[2], 16) / 255,
-          parseInt(result[3], 16) / 255
-        ]
-      : [0, 0, 0];
-  }, []);
-
-  // Helper function to prepare data for client-side generation
-  const prepareDataForClient = useCallback(() => {
-    return tableData.map((row) => {
-      const entry: {
-        [key: string]: {
-          text: string;
-          color?: [number, number, number];
-          font?: FontFamily;
-          bold?: boolean;
-          oblique?: boolean;
-        };
-      } = {};
-      
-      Object.keys(row).forEach((key) => {
-        if (positions[key]?.isVisible === false) {
-          return;
-        }
-
-        const position = positions[key];
-        
-        entry[key] = {
-          text: row[key],
-          color: position?.color ? hexToRgb(position.color) : hexToRgb("#000000"),
-          font: position?.fontFamily,
-          bold: position?.bold,
-          oblique: position?.italic
-        };
-      });
-      
-      return entry;
-    });
-  }, [tableData, positions, hexToRgb]);
-
-  // Helper function to prepare positions for client-side generation
-  const preparePositionsForClient = useCallback(() => {
-    return Object.fromEntries(
-      Object.entries(positions)
-        .filter(([, pos]) => pos.isVisible !== false)
-        .map(([key, pos]) => [
-          key,
-          {
-            x: pos.x / 100,
-            y: pos.y / 100,
-            fontSize: pos.fontSize || DEFAULT_FONT_SIZE,
-            font: pos.fontFamily || "Helvetica",
-            bold: pos.bold || false,
-            oblique: pos.italic || false,
-            alignment: pos.alignment || "left",
-            textMode: pos.textMode || "shrink",
-            width: pos.width || 90,
-            lineHeight: pos.lineHeight || 1.2
-          }
-        ])
-    );
-  }, [positions]);
+  const prepareDataForClient = useCallback(() => toPdfEntries(tableData, positions, true), [tableData, positions]);
+  const preparePositionsForClient = useCallback(() => toPdfPositions(positions), [positions]);
 
   // Get template URL
   const getTemplateUrl = useCallback(() => {

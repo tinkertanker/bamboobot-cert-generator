@@ -1,9 +1,8 @@
 // Admin user details page
 import { GetServerSideProps } from 'next';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/pages/api/auth/[...nextauth]';
 import { prisma } from '@/lib/server/prisma';
-import { getTierLimits, TIER_LABELS } from '@/types/user';
+import { getPageAdmin, redirectHome } from '@/lib/server/admin-page';
+import { TIER_LABELS } from '@/types/user';
 import type { UserTier } from '@/types/user';
 import AdminLayout from '@/components/admin/AdminLayout';
 import Link from 'next/link';
@@ -193,20 +192,8 @@ export default function UserDetailsPage({ user, projects, recentActivity, isSupe
 }
 
 export const getServerSideProps: GetServerSideProps<PageProps> = async (context) => {
-  const session = await getServerSession(context.req, context.res, authOptions);
-  if (!session?.user?.id) {
-    return { redirect: { destination: '/', permanent: false } } as const;
-  }
-
-  const currentUser = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { tier: true }
-  });
-
-  const limits = getTierLimits((currentUser?.tier as UserTier) || 'free');
-  if (!limits.canAccessAdmin) {
-    return { redirect: { destination: '/', permanent: false } } as const;
-  }
+  const admin = await getPageAdmin(context);
+  if (!admin) return redirectHome;
 
   const id = context.params?.id as string;
   if (!id) return { notFound: true } as const;
@@ -259,8 +246,8 @@ export const getServerSideProps: GetServerSideProps<PageProps> = async (context)
         action: a.action,
         createdAt: a.createdAt.toISOString(),
       })),
-      isSuperAdmin: currentUser?.tier === 'super_admin',
-      currentUserId: session.user.id,
+      isSuperAdmin: admin.tier === 'super_admin',
+      currentUserId: admin.id,
     }
   };
 };
