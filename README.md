@@ -249,8 +249,6 @@ npm run test:e2e    # Run E2E tests (Playwright)
 npm run test:e2e:headed  # Run E2E tests with browser visible
 npm run test:e2e:ui      # Run E2E tests in interactive UI mode
 npm run lint        # Run ESLint with Next.js configuration
-npm run verify      # Start the dev server and check it responds
-npm run test:r2-cleanup # Test R2 storage cleanup functionality
 
 # Cleanup
 npm run cleanup         # Clean all temporary files
