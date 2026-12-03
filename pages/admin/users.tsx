@@ -1,9 +1,8 @@
 // Admin user management page
 import { GetServerSideProps } from 'next';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/pages/api/auth/[...nextauth]';
 import { prisma } from '@/lib/server/prisma';
-import { getTierLimits, TIER_LABELS } from '@/types/user';
+import { getPageAdmin, redirectHome } from '@/lib/server/admin-page';
+import { TIER_LABELS } from '@/types/user';
 import type { UserTier } from '@/types/user';
 import { useState } from 'react';
 import Link from 'next/link';
@@ -237,35 +236,10 @@ export default function UsersPage({ users, currentUserId, isSuperAdmin }: UsersP
 }
 
 export const getServerSideProps: GetServerSideProps<UsersPageProps> = async (context) => {
-  const session = await getServerSession(context.req, context.res, authOptions);
+  const admin = await getPageAdmin(context);
+  if (!admin) return redirectHome;
   
-  // Check if user is admin
-  if (!session?.user?.id) {
-    return {
-      redirect: {
-        destination: '/',
-        permanent: false,
-      },
-    };
-  }
-  
-  const currentUser = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { tier: true }
-  });
-  
-  const limits = getTierLimits(currentUser?.tier as UserTier || 'free');
-  
-  if (!limits.canAccessAdmin) {
-    return {
-      redirect: {
-        destination: '/',
-        permanent: false,
-      },
-    };
-  }
-  
-  const isSuperAdmin = currentUser?.tier === 'super_admin';
+  const isSuperAdmin = admin.tier === 'super_admin';
   
   // Fetch all users with their stats
   const users = await prisma.user.findMany({
@@ -298,7 +272,7 @@ export const getServerSideProps: GetServerSideProps<UsersPageProps> = async (con
   return {
     props: {
       users: userData,
-      currentUserId: session.user.id,
+      currentUserId: admin.id,
       isSuperAdmin
     }
   };

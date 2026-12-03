@@ -1,11 +1,8 @@
 // Admin system health monitoring page
 import { GetServerSideProps } from 'next';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/pages/api/auth/[...nextauth]';
 import { prisma } from '@/lib/server/prisma';
+import { getPageAdmin, redirectHome } from '@/lib/server/admin-page';
 import { isAuthenticationRequired } from '@/lib/auth/runtime-policy';
-import { getTierLimits } from '@/types/user';
-import type { UserTier } from '@/types/user';
 import AdminLayout from '@/components/admin/AdminLayout';
 import fs from 'fs';
 import path from 'path';
@@ -284,33 +281,8 @@ export default function SystemPage({ system }: SystemPageProps) {
 }
 
 export const getServerSideProps: GetServerSideProps<SystemPageProps> = async (context) => {
-  const session = await getServerSession(context.req, context.res, authOptions);
-  
-  // Check if user is admin
-  if (!session?.user?.id) {
-    return {
-      redirect: {
-        destination: '/',
-        permanent: false,
-      },
-    };
-  }
-  
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { tier: true }
-  });
-  
-  const limits = getTierLimits(user?.tier as UserTier || 'free');
-  
-  if (!limits.canAccessAdmin) {
-    return {
-      redirect: {
-        destination: '/',
-        permanent: false,
-      },
-    };
-  }
+  const admin = await getPageAdmin(context);
+  if (!admin) return redirectHome;
   
   // Gather system information
   const dbPath = path.join(process.cwd(), 'database.db');

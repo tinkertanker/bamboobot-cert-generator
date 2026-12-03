@@ -1,10 +1,7 @@
 // Admin project management page
 import { GetServerSideProps } from 'next';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/pages/api/auth/[...nextauth]';
 import { prisma } from '@/lib/server/prisma';
-import { getTierLimits } from '@/types/user';
-import type { UserTier } from '@/types/user';
+import { getPageAdmin, redirectHome } from '@/lib/server/admin-page';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import AdminLayout from '@/components/admin/AdminLayout';
@@ -353,33 +350,8 @@ export default function ProjectsPage({ projects, totalProjects, totalSize, avera
 }
 
 export const getServerSideProps: GetServerSideProps<ProjectsPageProps> = async (context) => {
-  const session = await getServerSession(context.req, context.res, authOptions);
-  
-  // Check if user is admin
-  if (!session?.user?.id) {
-    return {
-      redirect: {
-        destination: '/',
-        permanent: false,
-      },
-    };
-  }
-  
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { tier: true }
-  });
-  
-  const limits = getTierLimits(user?.tier as UserTier || 'free');
-  
-  if (!limits.canAccessAdmin) {
-    return {
-      redirect: {
-        destination: '/',
-        permanent: false,
-      },
-    };
-  }
+  const admin = await getPageAdmin(context);
+  if (!admin) return redirectHome;
   
   // Fetch all projects with owner info
   const projects = await prisma.project.findMany({

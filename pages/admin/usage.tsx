@@ -1,9 +1,7 @@
 // Admin usage analytics page
 import { GetServerSideProps } from 'next';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/pages/api/auth/[...nextauth]';
 import { prisma } from '@/lib/server/prisma';
-import { getTierLimits } from '@/types/user';
+import { getPageAdmin, redirectHome } from '@/lib/server/admin-page';
 import type { UserTier } from '@/types/user';
 import { useRouter } from 'next/router';
 import AdminLayout from '@/components/admin/AdminLayout';
@@ -260,33 +258,8 @@ export default function UsagePage({ stats, currentPeriod }: UsagePageProps) {
 }
 
 export const getServerSideProps: GetServerSideProps<UsagePageProps> = async (context) => {
-  const session = await getServerSession(context.req, context.res, authOptions);
-  
-  // Check if user is admin
-  if (!session?.user?.id) {
-    return {
-      redirect: {
-        destination: '/',
-        permanent: false,
-      },
-    };
-  }
-  
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { tier: true }
-  });
-  
-  const limits = getTierLimits(user?.tier as UserTier || 'free');
-  
-  if (!limits.canAccessAdmin) {
-    return {
-      redirect: {
-        destination: '/',
-        permanent: false,
-      },
-    };
-  }
+  const admin = await getPageAdmin(context);
+  if (!admin) return redirectHome;
   
   const period: 'week' | 'month' = context.query.period === 'month' ? 'month' : 'week';
   const daysToFetch = period === 'week' ? 7 : 30;
