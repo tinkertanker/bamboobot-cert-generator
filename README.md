@@ -308,7 +308,6 @@ components/
   ├── CertificatePreview.tsx  # Certificate display with drag positioning
   ├── VirtualizedTable.tsx    # Performance-optimised table for large datasets
   ├── LocalStorageMonitor.tsx # Dev Mode localStorage monitoring
-  ├── StorageMonitor.tsx      # File system storage monitoring
   ├── panels/                 # Data, formatting, email config panels
   └── modals/                 # PDF generation, email, confirmation modals
 hooks/                        # Feature-specific state management

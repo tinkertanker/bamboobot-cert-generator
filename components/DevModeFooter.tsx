@@ -2,12 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ChevronUp, Minimize2, Wrench } from "lucide-react";
 
-// The storage monitors are dev/super-admin tooling shown only when this footer
-// is expanded, so keep them (and lib/localStorage-monitor) out of the main bundle.
-const StorageMonitor = dynamic(
-  () => import("@/components/StorageMonitor").then((m) => m.StorageMonitor),
-  { ssr: false }
-);
+// The localStorage monitor is dev/super-admin tooling shown only when this footer
+// is expanded, so keep it (and lib/localStorage-monitor) out of the main bundle.
 const LocalStorageMonitor = dynamic(
   () => import("@/components/LocalStorageMonitor").then((m) => m.LocalStorageMonitor),
   { ssr: false }
@@ -129,9 +125,8 @@ export function DevModeFooter({
             </label>
           </div>
 
-          {/* Storage Monitors - Always visible in development */}
+          {/* Storage Monitor - Always visible in development */}
           <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
-            <StorageMonitor />
             <LocalStorageMonitor />
           </div>
 

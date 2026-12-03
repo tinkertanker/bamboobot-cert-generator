@@ -49,7 +49,7 @@ CI runs the Node application build (including the PDF worker), `npm test`, `npm 
 
 **Admin areas.** `pages/admin/*` is the tier-based admin area (tiers: `free`, `plus`, `admin`, `super_admin`). `pages/dashboard.tsx` is a separate older page gated by `ADMIN_EMAILS`.
 
-**Dev Mode** (the checkbox in the editor) only exists when `NODE_ENV=development`. It loads a preset certificate and data and shows the storage monitors.
+**Dev Mode** (the checkbox in the editor's developer footer) loads a preset certificate and data, and only takes effect when `NODE_ENV=development`. The footer and its localStorage monitor are also shown to super admins in production.
 
 ## Conventions
 
