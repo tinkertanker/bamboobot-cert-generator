@@ -29,7 +29,7 @@ CI runs the Node application build (including the PDF worker), `npm test`, `npm 
 
 **PDF generation is client-first.** `getPdfGenerationMethod` picks the browser worker whenever the browser supports it, and falls back to the server when it does not or when the batch is too big for the device. Dev Mode can force server generation for comparison. Server batches over 100 rows use progressive generation (`PROGRESSIVE_PDF`).
 
-**Keep preview, worker and server in agreement.** Put layout changes in `lib/pdf/shared/` so both generators get them. Text positions are stored as percentages from the top-left; callers normalise these to fractions for `pdf-generation-core.ts`, which converts them to bottom-left PDF space. Check that the on-screen preview and text measurement still match the PDF. The older `coordinate-transform.ts` helper has no production callers.
+**Keep preview, worker and server in agreement.** Put layout changes in `lib/pdf/shared/` so both generators get them. Text positions are stored as percentages from the top-left; callers normalise these to fractions for `pdf-generation-core.ts`, which converts them to bottom-left PDF space. Check that the on-screen preview and text measurement still match the PDF.
 
 **The worker bundle is committed.** `public/pdf-worker.js` and its chunk files are checked in. If you touch the client worker, `lib/pdf/shared/` or anything they import, run `npm run build:worker` and commit the regenerated files.
 
