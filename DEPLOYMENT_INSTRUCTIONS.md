@@ -1,6 +1,6 @@
 # Deploying with Docker
 
-Production runs as a single container behind an nginx-proxy on the external Docker network `devtksg`. See `docs/ENVIRONMENT_SETUP.md` for how `.env` is used and `docs/NGINX_CONFIGURATION.md` for upload size limits.
+Production runs on Cloudflare Workers (see `docs/CLOUDFLARE_PRODUCTION.md`). This guide covers the self-hosted Node deployment: a single container behind an nginx-proxy on the external Docker network `devtksg`. See `docs/ENVIRONMENT_SETUP.md` for how `.env` is used and `docs/NGINX_CONFIGURATION.md` for upload size limits.
 
 ## First-time server setup
 
