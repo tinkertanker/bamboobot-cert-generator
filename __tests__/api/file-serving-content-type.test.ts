@@ -68,4 +68,92 @@ describe('private file serving content types', () => {
     await handlerTemp(req as never, res as never);
     expect(res.statusCode).toBe(403);
   });
+
+  it.each([
+    ['temp_images', handlerTemp, 'escape.png', 'secret.png'],
+    ['generated', handlerGen, 'escape.pdf', 'secret.pdf'],
+  ])('%s rejects symlinks pointing outside storage', async (route, handler, linkName, outsideName) => {
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bamboobot-outside-'));
+    try {
+      const outsideFile = path.join(outsideDir, outsideName);
+      fs.writeFileSync(outsideFile, 'top-secret-bytes');
+      fs.symlinkSync(outsideFile, path.join(storageDir, route, 'u_u1', linkName));
+
+      const req = httpMocks.createRequest({ method: 'GET', query: { path: ['u_u1', linkName] } });
+      const res = httpMocks.createResponse();
+      await handler(req as never, res as never);
+      expect(res.statusCode).toBe(403);
+      expect(String(res._getData())).not.toContain('top-secret-bytes');
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['temp_images', handlerTemp, 'stolen.png'],
+    ['generated', handlerGen, 'stolen.pdf'],
+  ])('%s rejects symlinks pointing into another user namespace', async (route, handler, filename) => {
+    const otherDir = path.join(storageDir, route, 'u_other');
+    fs.mkdirSync(otherDir, { recursive: true });
+    const otherFile = path.join(otherDir, filename);
+    fs.writeFileSync(otherFile, 'other-user-secret');
+    fs.symlinkSync(otherFile, path.join(storageDir, route, 'u_u1', filename));
+
+    const req = httpMocks.createRequest({ method: 'GET', query: { path: ['u_u1', filename] } });
+    const res = httpMocks.createResponse();
+    await handler(req as never, res as never);
+    expect(res.statusCode).toBe(403);
+    expect(String(res._getData())).not.toContain('other-user-secret');
+  });
+
+  it.each([
+    ['temp_images', handlerTemp, 'cert.png'],
+    ['generated', handlerGen, 'cert.pdf'],
+  ])('%s rejects a symlinked user directory pointing at another user', async (route, handler, filename) => {
+    const otherDir = path.join(storageDir, route, 'u_other');
+    fs.mkdirSync(otherDir, { recursive: true });
+    fs.writeFileSync(path.join(otherDir, filename), 'other-dir-secret');
+    const userDir = path.join(storageDir, route, 'u_u1');
+    fs.rmSync(userDir, { recursive: true, force: true });
+    fs.symlinkSync(otherDir, userDir);
+
+    const req = httpMocks.createRequest({ method: 'GET', query: { path: ['u_u1', filename] } });
+    const res = httpMocks.createResponse();
+    await handler(req as never, res as never);
+    expect(res.statusCode).toBe(403);
+    expect(String(res._getData())).not.toContain('other-dir-secret');
+  });
+
+  it.each([
+    ['temp_images', handlerTemp, 'dir.png'],
+    ['generated', handlerGen, 'dir.pdf'],
+  ])('%s returns 404 when the requested path is a directory', async (route, handler, dirName) => {
+    fs.mkdirSync(path.join(storageDir, route, 'u_u1', dirName));
+    const req = httpMocks.createRequest({ method: 'GET', query: { path: ['u_u1', dirName] } });
+    const res = httpMocks.createResponse();
+    await handler(req as never, res as never);
+    expect(res.statusCode).toBe(404);
+  });
+
+  it.each([
+    ['temp_images', handlerTemp, 'cert.png', Buffer.from([0x89, 0x50, 0x4e, 0x47])],
+    ['generated', handlerGen, 'cert.pdf', Buffer.from('%PDF-1.4\nsymlink-root')],
+  ])('%s serves files when LOCAL_STORAGE_DIR itself is a symlink', async (route, handler, filename, payload) => {
+    fs.writeFileSync(path.join(storageDir, route, 'u_u1', filename), payload);
+    const linkParent = fs.mkdtempSync(path.join(os.tmpdir(), 'bamboobot-storage-link-'));
+    try {
+      const storageLink = path.join(linkParent, 'storage');
+      fs.symlinkSync(storageDir, storageLink);
+      process.env.LOCAL_STORAGE_DIR = storageLink;
+
+      const req = httpMocks.createRequest({ method: 'GET', query: { path: ['u_u1', filename] } });
+      const res = httpMocks.createResponse();
+      await handler(req as never, res as never);
+      expect(res.statusCode).toBe(200);
+      expect(res._getData()).toEqual(payload);
+    } finally {
+      process.env.LOCAL_STORAGE_DIR = storageDir;
+      fs.rmSync(linkParent, { recursive: true, force: true });
+    }
+  });
 });

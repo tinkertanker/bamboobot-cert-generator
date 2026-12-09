@@ -125,4 +125,23 @@ describe('file serving auth', () => {
 
     expect(res.statusCode).toBe(403);
   });
+
+  it('rejects a local temp-image symlink escaping storage even in cloud mode', async () => {
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bamboobot-files-auth-outside-'));
+    try {
+      const outsideFile = path.join(outsideDir, 'secret.jpg');
+      fs.writeFileSync(outsideFile, 'outside-secret');
+      fs.symlinkSync(outsideFile, path.join(storageDir, 'temp_images', 'u_u1', 'escape.jpg'));
+      requireAuth.mockResolvedValue({ user: { id: 'u1' } });
+
+      const req = httpMocks.createRequest({ method: 'GET', query: { path: ['u_u1', 'escape.jpg'] } });
+      const res = httpMocks.createResponse();
+      await handlerTemp(req as any, res as any);
+
+      expect(res.statusCode).toBe(403);
+      expect(String(res._getData())).not.toContain('outside-secret');
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
 });

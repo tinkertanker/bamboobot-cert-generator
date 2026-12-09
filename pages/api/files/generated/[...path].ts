@@ -5,7 +5,7 @@ import storageConfig from '@/lib/storage-config';
 import { requireAuth } from '@/lib/auth/requireAuth';
 import { getPublicUrl as getR2SignedUrl } from '@/lib/r2-client';
 import { getS3SignedUrl } from '@/lib/s3-client';
-import { getGeneratedDir, resolvePathWithin } from '@/lib/paths';
+import { getGeneratedDir, resolvePathWithin, resolveRealFileWithinUserDir } from '@/lib/paths';
 import { isWorkers } from '@/lib/server/cloudflare';
 import { serveWorkerObject } from '@/lib/server/worker-files';
 
@@ -84,12 +84,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return;
     }
 
-    if (!fs.existsSync(fullPath)) {
-      res.status(404).json({ error: 'File not found' });
+    const resolved = resolveRealFileWithinUserDir(generatedDir, `u_${userId}`, fullPath);
+    if (resolved.status !== 'ok') {
+      res.status(resolved.status === 'forbidden' ? 403 : 404).json({
+        error: resolved.status === 'forbidden' ? 'Access denied' : 'File not found',
+      });
       return;
     }
 
-    const fileBuffer = fs.readFileSync(fullPath);
+    const fileBuffer = fs.readFileSync(resolved.realPath);
 
     res.setHeader('Content-Type', mimeType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
