@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import fs from 'fs';
 import path from 'path';
 import { requireAuth } from '@/lib/auth/requireAuth';
-import { getTempImagesDir, resolvePathWithin } from '@/lib/paths';
+import { getTempImagesDir, resolvePathWithin, resolveRealFileWithinUserDir } from '@/lib/paths';
 import storageConfig from '@/lib/storage-config';
 import { getPublicUrl as getR2SignedUrl } from '@/lib/r2-client';
 import { getS3SignedUrl } from '@/lib/s3-client';
@@ -83,7 +83,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const buf = fs.readFileSync(fullPath);
+    const resolved = resolveRealFileWithinUserDir(baseDir, expectedPrefix, fullPath);
+    if (resolved.status !== 'ok') {
+      res.status(resolved.status === 'forbidden' ? 403 : 404).json({
+        error: resolved.status === 'forbidden' ? 'Access denied' : 'File not found',
+      });
+      return;
+    }
+    const buf = fs.readFileSync(resolved.realPath);
     res.setHeader('Content-Type', mimeType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, no-store');

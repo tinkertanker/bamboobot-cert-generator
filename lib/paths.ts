@@ -63,6 +63,50 @@ export function resolvePathWithin(baseDir: string, relativePath: string): string
 }
 
 /**
+ * Resolve an existing file inside `<baseDir>/<userPrefix>` after following
+ * symlinks, rejecting any target that escapes either the storage base or the
+ * user's own namespace directory.
+ */
+export function resolveRealFileWithinUserDir(
+  baseDir: string,
+  userPrefix: string,
+  fullPath: string
+): { status: 'ok'; realPath: string } | { status: 'forbidden' } | { status: 'not_found' } {
+  if (!userPrefix || userPrefix === '.' || userPrefix === '..' || path.basename(userPrefix) !== userPrefix) {
+    return { status: 'forbidden' };
+  }
+
+  let realBaseDir: string;
+  let realUserDir: string;
+  let realFile: string;
+  let isFile: boolean;
+  try {
+    realBaseDir = fs.realpathSync(baseDir);
+    realUserDir = fs.realpathSync(path.join(baseDir, userPrefix));
+    realFile = fs.realpathSync(fullPath);
+    isFile = fs.statSync(realFile).isFile();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP') {
+      return { status: 'not_found' };
+    }
+    throw error;
+  }
+
+  if (realUserDir !== path.join(realBaseDir, userPrefix)) {
+    return { status: 'forbidden' };
+  }
+  const relative = path.relative(realUserDir, realFile);
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    return { status: 'forbidden' };
+  }
+  if (!isFile) {
+    return { status: 'not_found' };
+  }
+  return { status: 'ok', realPath: realFile };
+}
+
+/**
  * Ensure a directory exists, creating it if necessary
  */
 export function ensureDirectoryExists(dirPath: string): void {

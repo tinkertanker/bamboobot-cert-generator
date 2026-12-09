@@ -8,7 +8,8 @@ are implemented. The items below are still open.
 
 - [x] First test-quality cleanup: isolate destructive cleanup and progressive-session fixtures, test real PDF output, unmask validation failures, consolidate font/UI echoes, and keep Node/Workers build checks outside Jest
 - [x] Remove seven tautology audit findings: real modal/preview behaviour tests, redundant dashboard/search/save/progress copy, and the unused textarea wrapper
-- [ ] Continue test-quality audit follow-ups: real autosave/load/save persistence and targeted replacements for remaining mock-heavy tests; retain security, D1 and import data-loss coverage
+- [x] Unmock high-value SQLite, filesystem and ZIP contracts: split `session-autosave-safety.test.ts` out of `useTableData-detection.test.ts`, move `email-quota.test.ts` and `projects` API coverage onto real SQLite, move `files-auth`, `file-serving-content-type` and `trusted-pdf-source` onto real temp filesystems, enforce `realpath` symlink confinement on `temp_images` and `generated` user file routes, and verify real `archiver` ZIP streams with `JSZip` in `zip-pdfs-custom-domain.test.ts`
+- [ ] Remaining test-quality audit follow-ups: hybrid real-`localStorage` round trips for Save/Load/Autosave, one bulk-email queue-to-SQLite-refund seam test, `realpath` symlink confinement for `readAuthorizedTemplate` in `lib/security/private-file-access.ts`, and a custom-font/normaliser differential check; retain security, D1 and import data-loss coverage
 - [ ] CSV7 follow-ups ([per-row dispositions](docs/CSV7_FINDINGS.md))
   - [x] Atomic project create/import quota across Node and D1, preserving partial-import confirmations (row 3)
   - [x] Quarantine unknown-owner legacy browser data and block restoration on isolation failure (row 7)
@@ -79,7 +80,7 @@ would choose this in the summary modal shown when they click Generate.
 
 ## Refactoring follow-ups
 
-- [ ] Modernise the existing Playwright suite for `/app`, tutorial dismissal, the developer-tools disclosure and current accessible controls. Keep the failing legacy suite visible until its replacement exercises the same workflows.
+- [ ] Modernise the existing Playwright suite in a follow-up PR: add new `/app` specs beside the legacy `e2e/` suite (covering tutorial dismissal, the developer-tools disclosure and current accessible controls) and wire them as a separate, non-required CI job first. Keep the failing legacy suite visible until its replacement exercises the same workflows.
 - [ ] Split editor orchestration (`pages/app.tsx`) and bulk-email state (`BulkEmailModal`) along lifecycle boundaries, with end-to-end coverage for cancellation, project restore and PDF/email handoff before moving effects.
 - [ ] Review Node/Workers job-queue duplication separately. Preserve durable admission, leases, quota refunds and ambiguous-delivery semantics; these are intentional platform differences, not interchangeable implementations.
 - [ ] Apply the documented file naming convention to remaining legacy utility filenames when their owning areas next change; avoid a repository-wide path-only rename.

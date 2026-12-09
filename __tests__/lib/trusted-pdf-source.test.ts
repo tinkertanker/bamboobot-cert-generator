@@ -1,4 +1,6 @@
+/** @jest-environment node */
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import {
   assertPdfBuffer,
@@ -9,7 +11,6 @@ import {
   sanitizePdfFilename,
   validateTrustedRemotePdfUrl,
 } from '@/lib/security/trusted-pdf-source';
-import { getGeneratedDir } from '@/lib/paths';
 import { createSignedGeneratedFileUrl } from '@/lib/security/signed-generated-url';
 
 const originalEnv = process.env;
@@ -154,36 +155,42 @@ describe('trusted PDF source loading', () => {
   });
 
   it('rejects local symlinks that resolve outside generated storage', async () => {
-    const generatedDir = path.resolve(getGeneratedDir());
-    jest.spyOn(fs, 'existsSync').mockReturnValue(true);
-    const readFile = jest.spyOn(fs, 'readFileSync');
-    jest.spyOn(fs, 'realpathSync').mockImplementation(((value: fs.PathLike) => {
-      return path.resolve(String(value)) === generatedDir
-        ? generatedDir
-        : '/private/outside.pdf';
-    }) as typeof fs.realpathSync);
+    const storageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bamboobot-trusted-storage-'));
+    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bamboobot-trusted-outside-'));
+    process.env.LOCAL_STORAGE_DIR = storageDir;
+    try {
+      const generatedDir = path.join(storageDir, 'generated');
+      fs.mkdirSync(generatedDir, { recursive: true });
+      const outsideFile = path.join(outsideDir, 'outside.pdf');
+      fs.writeFileSync(outsideFile, '%PDF-1.4\noutside');
+      fs.symlinkSync(outsideFile, path.join(generatedDir, 'link.pdf'));
+      const readFile = jest.spyOn(fs, 'readFileSync');
 
-    await expect(loadTrustedPdf(createSignedGeneratedFileUrl('link.pdf')))
-      .rejects.toMatchObject({ code: 'INVALID_SOURCE', statusCode: 403 });
-    expect(readFile).not.toHaveBeenCalled();
+      await expect(loadTrustedPdf(createSignedGeneratedFileUrl('link.pdf')))
+        .rejects.toMatchObject({ code: 'INVALID_SOURCE', statusCode: 403 });
+      expect(readFile).not.toHaveBeenCalled();
+    } finally {
+      fs.rmSync(storageDir, { recursive: true, force: true });
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
   });
 
   it('reads a real local PDF only after confinement and size checks', async () => {
-    const generatedDir = path.resolve(getGeneratedDir());
-    const filePath = path.join(generatedDir, 'session', 'certificate.pdf');
-    const pdf = Buffer.from('%PDF-1.4\nlocal');
-    jest.spyOn(fs, 'existsSync').mockReturnValue(true);
-    jest.spyOn(fs, 'realpathSync').mockImplementation(((value: fs.PathLike) => {
-      return path.resolve(String(value)) === generatedDir ? generatedDir : filePath;
-    }) as typeof fs.realpathSync);
-    jest.spyOn(fs, 'statSync').mockReturnValue({
-      isFile: () => true,
-      size: pdf.length,
-    } as fs.Stats);
-    jest.spyOn(fs, 'readFileSync').mockReturnValue(pdf);
+    const storageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bamboobot-trusted-storage-'));
+    process.env.LOCAL_STORAGE_DIR = storageDir;
+    try {
+      const sessionDir = path.join(storageDir, 'generated', 'session');
+      fs.mkdirSync(sessionDir, { recursive: true });
+      const pdf = Buffer.from('%PDF-1.4\nlocal');
+      fs.writeFileSync(path.join(sessionDir, 'certificate.pdf'), pdf);
 
-    await expect(loadTrustedPdf(createSignedGeneratedFileUrl('session/certificate.pdf')))
-      .resolves.toEqual({ buffer: pdf, source: 'local' });
+      await expect(loadTrustedPdf(createSignedGeneratedFileUrl('session/certificate.pdf')))
+        .resolves.toEqual({ buffer: pdf, source: 'local' });
+      await expect(loadTrustedPdf(createSignedGeneratedFileUrl('session/certificate.pdf'), 4))
+        .rejects.toMatchObject({ code: 'PDF_TOO_LARGE', statusCode: 413 });
+    } finally {
+      fs.rmSync(storageDir, { recursive: true, force: true });
+    }
   });
 
   it('falls back to the default size limit when the env value has trailing garbage', () => {
