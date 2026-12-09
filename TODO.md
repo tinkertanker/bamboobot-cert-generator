@@ -8,7 +8,8 @@ are implemented. The items below are still open.
 
 - [x] First test-quality cleanup: isolate destructive cleanup and progressive-session fixtures, test real PDF output, unmask validation failures, consolidate font/UI echoes, and keep Node/Workers build checks outside Jest
 - [x] Remove seven tautology audit findings: real modal/preview behaviour tests, redundant dashboard/search/save/progress copy, and the unused textarea wrapper
-- [ ] Continue test-quality audit follow-ups: real autosave/load/save persistence and targeted replacements for remaining mock-heavy tests; retain security, D1 and import data-loss coverage
+- [x] Unmock high-value SQLite, filesystem and ZIP contracts: split `session-autosave-safety.test.ts` out of `useTableData-detection.test.ts`, move `email-quota.test.ts` and `projects` API coverage onto real SQLite, move `files-auth`, `file-serving-content-type` and `trusted-pdf-source` onto real temp filesystems, and verify real `archiver` ZIP streams with `JSZip` in `zip-pdfs-custom-domain.test.ts`
+- [ ] Remaining test-quality audit follow-ups: hybrid real-`localStorage` round trips for Save/Load/Autosave, one bulk-email queue-to-SQLite-refund seam test, symlink hardening on `pages/api/files/temp_images/[...path].ts` and `pages/api/files/generated/[...path].ts`, and a custom-font/normaliser differential check; retain security, D1 and import data-loss coverage
 - [ ] CSV7 follow-ups ([per-row dispositions](docs/CSV7_FINDINGS.md))
   - [x] Atomic project create/import quota across Node and D1, preserving partial-import confirmations (row 3)
   - [x] Quarantine unknown-owner legacy browser data and block restoration on isolation failure (row 7)

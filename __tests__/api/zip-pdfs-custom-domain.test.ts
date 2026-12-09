@@ -1,5 +1,9 @@
+/** @jest-environment node */
+import { EventEmitter } from 'events';
+import JSZip from 'jszip';
 import { createMocks } from 'node-mocks-http';
 import handler from '@/pages/api/zip-pdfs';
+import { silenceConsole } from '../helpers/silence-console';
 
 jest.mock('@/pages/api/auth/[...nextauth]', () => ({
   __esModule: true,
@@ -20,17 +24,6 @@ jest.mock('@/lib/rate-limit', () => ({
     resetAt: Date.now() + 60_000,
   })),
 }));
-
-const mockArchive = {
-  pipe: jest.fn(),
-  append: jest.fn(),
-  abort: jest.fn(),
-  finalize: jest.fn<Promise<void>, []>(() => Promise.resolve()),
-  on: jest.fn(),
-  pointer: jest.fn(() => 1024),
-};
-
-jest.mock('archiver', () => jest.fn(() => mockArchive));
 
 const originalEnv = process.env;
 const originalFetch = global.fetch;
@@ -55,7 +48,24 @@ function pdfResponse(pdf: Buffer): Response {
   } as unknown as Response;
 }
 
+async function runZipRequest(files: Array<{ url: string; filename: string }>) {
+  const { req, res } = createMocks(
+    { method: 'POST', body: { files } },
+    { eventEmitter: EventEmitter }
+  );
+  const finished = new Promise<void>((resolve) => {
+    if (res.writableEnded) resolve();
+    else res.once('end', resolve);
+  });
+  await handler(req, res);
+  await finished;
+  const zip = await JSZip.loadAsync(res._getBuffer());
+  return { res, zip };
+}
+
 describe('/api/zip-pdfs trusted remote storage integration', () => {
+  silenceConsole();
+
   beforeEach(() => {
     jest.clearAllMocks();
     process.env = {
@@ -72,55 +82,47 @@ describe('/api/zip-pdfs trusted remote storage integration', () => {
     global.fetch = originalFetch;
   });
 
-  it('fetches an exact custom-domain URL and appends the validated PDF', async () => {
+  it('fetches an exact custom-domain URL and streams a valid ZIP with sanitized entry names', async () => {
     const pdf = Buffer.from('%PDF-1.4\ncustom domain');
     (global.fetch as jest.Mock).mockResolvedValue(pdfResponse(pdf));
     const url = 'https://certs.example.com/generated/a.pdf';
-    const { req, res } = createMocks({
-      method: 'POST',
-      body: { files: [{ url, filename: 'a.pdf' }] },
-    });
 
-    await handler(req, res);
+    const { res, zip } = await runZipRequest([
+      { url, filename: '../../custom\r\n.pdf' },
+    ]);
 
     expect(global.fetch).toHaveBeenCalledWith(
       url,
       expect.objectContaining({ redirect: 'error', signal: expect.anything() })
     );
-    expect(mockArchive.append).toHaveBeenCalledWith(pdf, { name: 'a.pdf' });
     expect(res._getStatusCode()).toBe(200);
+    expect(res.getHeader('Content-Type')).toBe('application/zip');
+    expect(res.getHeader('Cache-Control')).toBe('private, no-store');
+    expect(Object.keys(zip.files)).toEqual(['custom__.pdf']);
+    expect(await zip.file('custom__.pdf')!.async('nodebuffer')).toEqual(pdf);
   });
 
   it('supports signed URLs on the configured R2 endpoint', async () => {
     const pdf = Buffer.from('%PDF-1.4\nsigned');
     (global.fetch as jest.Mock).mockResolvedValue(pdfResponse(pdf));
     const url = 'https://account.r2.cloudflarestorage.com/bucket/generated/a.pdf?X-Amz-Signature=test';
-    const { req, res } = createMocks({
-      method: 'POST',
-      body: { files: [{ url, filename: 'signed.pdf' }] },
-    });
 
-    await handler(req, res);
+    const { res, zip } = await runZipRequest([{ url, filename: 'signed.pdf' }]);
 
+    expect(res._getStatusCode()).toBe(200);
     expect(global.fetch).toHaveBeenCalledTimes(1);
-    expect(mockArchive.append).toHaveBeenCalledWith(pdf, { name: 'signed.pdf' });
+    expect(Object.keys(zip.files)).toEqual(['signed.pdf']);
+    expect(await zip.file('signed.pdf')!.async('nodebuffer')).toEqual(pdf);
   });
 
-  it('rejects hostname-prefix tricks without making a request', async () => {
-    const { req, res } = createMocks({
-      method: 'POST',
-      body: {
-        files: [{
-          url: 'https://certs.example.com.attacker.test/internal.pdf',
-          filename: 'bad.pdf',
-        }],
-      },
-    });
+  it('rejects hostname-prefix tricks without making a request and returns an empty ZIP', async () => {
+    const { res, zip } = await runZipRequest([{
+      url: 'https://certs.example.com.attacker.test/internal.pdf',
+      filename: 'bad.pdf',
+    }]);
 
-    await handler(req, res);
-
+    expect(res._getStatusCode()).toBe(200);
     expect(global.fetch).not.toHaveBeenCalled();
-    expect(mockArchive.append).not.toHaveBeenCalled();
-    expect(mockArchive.finalize).toHaveBeenCalledTimes(1);
+    expect(Object.keys(zip.files)).toEqual([]);
   });
 });
