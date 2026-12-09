@@ -99,7 +99,9 @@ describe('/api/zip-pdfs trusted remote storage integration', () => {
     expect(res.getHeader('Content-Type')).toBe('application/zip');
     expect(res.getHeader('Cache-Control')).toBe('private, no-store');
     expect(Object.keys(zip.files)).toEqual(['custom__.pdf']);
-    expect(await zip.file('custom__.pdf')!.async('nodebuffer')).toEqual(pdf);
+    const entry = zip.file('custom__.pdf') as JSZip.JSZipObject & { unsafeOriginalName?: string };
+    expect(entry.unsafeOriginalName).toBe('custom__.pdf');
+    expect(await entry.async('nodebuffer')).toEqual(pdf);
   });
 
   it('supports signed URLs on the configured R2 endpoint', async () => {

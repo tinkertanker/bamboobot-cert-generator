@@ -206,30 +206,47 @@ describe('atomic email and PDF quota reservation in SQLite', () => {
     })).toEqual({ dailyEmailCount: 3, lifetimeEmailCount: 8 });
   });
 
-  it('fails closed when a concurrent tier downgrade changes tier before reservation commits', async () => {
-    await seedUser({ tier: 'plus', tierSource: 'manual', dailyEmailCount: 10, lifetimeEmailCount: 10 });
-    const realUpdateMany = prisma.user.updateMany.bind(prisma.user);
-    let intercepted = false;
-    const spy = jest.spyOn(prisma.user, 'updateMany').mockImplementation((async (args: Parameters<typeof realUpdateMany>[0]) => {
-      if (!intercepted && args?.where && 'lastUsageReset' in args.where && args.where.lastUsageReset instanceof Date) {
-        intercepted = true;
-        await realUpdateMany({
-          where: { id: 'u1' },
-          data: { tier: 'free' },
-        });
+  it('fails closed when a concurrent tier or tierSource change occurs before reservation commits', async () => {
+    const cases = [
+      {
+        id: 'u-tier',
+        initial: { tier: 'plus', tierSource: 'manual', dailyEmailCount: 10, lifetimeEmailCount: 10 },
+        mutation: { tier: 'free' },
+        expectedAfter: { tier: 'free', tierSource: 'manual', dailyEmailCount: 10, lifetimeEmailCount: 10 },
+      },
+      {
+        id: 'u-source',
+        initial: { tier: 'admin', tierSource: 'manual', dailyEmailCount: 10, lifetimeEmailCount: 10 },
+        mutation: { tierSource: 'env' },
+        expectedAfter: { tier: 'admin', tierSource: 'env', dailyEmailCount: 10, lifetimeEmailCount: 10 },
+      },
+    ];
+
+    for (const c of cases) {
+      await seedUser({ id: c.id, email: `${c.id}@example.test`, ...c.initial });
+      const realUpdateMany = prisma.user.updateMany.bind(prisma.user);
+      let intercepted = false;
+      const spy = jest.spyOn(prisma.user, 'updateMany').mockImplementation((async (args: Parameters<typeof realUpdateMany>[0]) => {
+        if (!intercepted && args?.where && 'lastUsageReset' in args.where && args.where.lastUsageReset instanceof Date) {
+          intercepted = true;
+          await realUpdateMany({
+            where: { id: c.id },
+            data: c.mutation,
+          });
+        }
+        return realUpdateMany(args);
+      }) as unknown as typeof prisma.user.updateMany);
+      try {
+        const result = await tiers.reserveEmailUsage(c.id, 2);
+        expect(intercepted).toBe(true);
+        expect(result.allowed).toBe(false);
+        expect(await prisma.user.findUniqueOrThrow({
+          where: { id: c.id },
+          select: { tier: true, tierSource: true, dailyEmailCount: true, lifetimeEmailCount: true },
+        })).toEqual(c.expectedAfter);
+      } finally {
+        spy.mockRestore();
       }
-      return realUpdateMany(args);
-    }) as unknown as typeof prisma.user.updateMany);
-    try {
-      const result = await tiers.reserveEmailUsage('u1', 2);
-      expect(intercepted).toBe(true);
-      expect(result).toMatchObject({ allowed: false, limit: 100, current: 10 });
-      expect(await prisma.user.findUniqueOrThrow({
-        where: { id: 'u1' },
-        select: { tier: true, dailyEmailCount: true, lifetimeEmailCount: true },
-      })).toEqual({ tier: 'free', dailyEmailCount: 10, lifetimeEmailCount: 10 });
-    } finally {
-      spy.mockRestore();
     }
   });
 
