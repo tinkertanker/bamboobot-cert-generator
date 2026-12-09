@@ -23,6 +23,8 @@ const securityHeaders = [
 
 module.exports = {
   poweredByHeader: false,
+  // Keep `next dev` (including Playwright webServer runs) from appending a managed block to AGENTS.md.
+  agentRules: false,
   // Only non-secret runtime/rendering selectors are inlined. Secrets remain runtime
   // bindings; never put recovered configuration in Next's `env` option.
   env: {
