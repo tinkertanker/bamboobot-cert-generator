@@ -14,12 +14,15 @@ jest.mock('fs/promises', () => ({
   __esModule: true,
   default: {
     mkdir: jest.fn(async () => undefined),
-    // Keep the real processing loop waiting, rather than failing template
-    // reads and scheduling retries after this resource-limit test finishes.
-    readFile: jest.fn(() => new Promise(() => undefined)),
   },
 }));
 jest.mock('fs', () => ({ __esModule: true, default: { existsSync: jest.fn(() => true) }, existsSync: jest.fn(() => true) }));
+jest.mock('@/lib/security/private-file-access', () => ({
+  ...jest.requireActual('@/lib/security/private-file-access'),
+  // Keep the real processing loop waiting, rather than failing template
+  // reads and scheduling retries after this resource-limit test finishes.
+  readAuthorizedTemplate: jest.fn(() => new Promise(() => undefined)),
+}));
 // Never finish, so started sessions stay active.
 jest.mock('@/lib/pdf-generator', () => ({ generateSinglePdf: jest.fn(() => new Promise(() => undefined)) }));
 

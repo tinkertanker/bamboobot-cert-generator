@@ -14,6 +14,10 @@ import {
 } from '@/lib/pdf/shared/pdf-generation-core';
 import { UniquePdfFilenameAllocator } from '@/utils/pdf-filenames';
 import { createTemplatePageCopier } from './template-page-copier';
+import {
+  resolveCustomFontVariants as resolveWorkerFontVariants,
+  type CustomFontVariant,
+} from '@/lib/pdf/shared/worker-font-variants';
 
 // Dynamic import of fontkit to handle bundling issues
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -110,65 +114,8 @@ self.addEventListener('message', async (event) => {
   }
 });
 
-const FONT_VARIANT_FILES: Record<string, Partial<Record<FontVariant, string>>> = {
-  Montserrat: { Regular: 'Montserrat-Regular.ttf', Bold: 'Montserrat-Bold.ttf' },
-  Poppins: {
-    Regular: 'Poppins-Regular.ttf',
-    Bold: 'Poppins-Bold.ttf',
-    Italic: 'Poppins-Italic.ttf',
-    BoldItalic: 'Poppins-BoldItalic.ttf'
-  },
-  SourceSansPro: {
-    Regular: 'SourceSansPro-Regular.ttf',
-    Bold: 'SourceSansPro-Bold.ttf',
-    Italic: 'SourceSansPro-Italic.ttf',
-    BoldItalic: 'SourceSansPro-BoldItalic.ttf'
-  },
-  Nunito: {
-    Regular: 'Nunito-Regular.ttf',
-    Bold: 'Nunito-Bold.ttf',
-    Italic: 'Nunito-Italic.ttf',
-    BoldItalic: 'Nunito-BoldItalic.ttf'
-  },
-  GreatVibes: { Regular: 'GreatVibes-Regular.ttf' },
-  Archivo: {
-    Regular: 'Archivo-Regular.ttf',
-    Bold: 'Archivo-Bold.ttf',
-    Italic: 'Archivo-Italic.ttf',
-    BoldItalic: 'Archivo-BoldItalic.ttf'
-  },
-  Rubik: {
-    Regular: 'Rubik-Regular.ttf',
-    Bold: 'Rubik-Bold.ttf',
-    Italic: 'Rubik-Italic.ttf',
-    BoldItalic: 'Rubik-BoldItalic.ttf'
-  },
-};
-
-type FontVariant = 'Regular' | 'Bold' | 'Italic' | 'BoldItalic';
-
-interface CustomFontVariant {
-  /** FontSet key, as read by selectFont (e.g. "PoppinsBold") */
-  key: string;
-  url: string;
-}
-
-/**
- * Map the FontSet keys addTextToPage will read to the custom font files that
- * provide them. Standard-font keys are ignored.
- */
 function resolveCustomFontVariants(usedFontKeys: Set<string>): CustomFontVariant[] {
-  const baseUrl = self.location.origin;
-  const variants: CustomFontVariant[] = [];
-  for (const [family, files] of Object.entries(FONT_VARIANT_FILES)) {
-    for (const [variant, file] of Object.entries(files) as [FontVariant, string][]) {
-      const key = variant === 'Regular' ? family : `${family}${variant}`;
-      if (usedFontKeys.has(key)) {
-        variants.push({ key, url: `${baseUrl}/fonts/${file}` });
-      }
-    }
-  }
-  return variants;
+  return resolveWorkerFontVariants(usedFontKeys, self.location.origin);
 }
 
 /**

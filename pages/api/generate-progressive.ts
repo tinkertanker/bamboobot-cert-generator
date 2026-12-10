@@ -27,7 +27,7 @@ import { requireAuth } from '@/lib/auth/requireAuth';
 import { reservePdfUsage } from '@/lib/server/tiers';
 import { enforceRateLimit } from '@/lib/rate-limit';
 import { getGeneratedDir } from '@/lib/paths';
-import { getAuthorizedTemplateCandidates, PrivateFileAccessError } from '@/lib/security/private-file-access';
+import { getAuthorizedTemplateCandidates, PrivateFileAccessError, readAuthorizedTemplate } from '@/lib/security/private-file-access';
 import { cloudflare, isWorkers } from '@/lib/server/cloudflare';
 import { PdfQueueManager } from '@/lib/pdf/pdf-queue';
 import { createWorkerPdfJob, getWorkerPdfProgress, controlWorkerPdfJob, processWorkerPdfJob } from '@/lib/pdf/worker-jobs';
@@ -352,14 +352,11 @@ async function processNextBatch(sessionId: string, sessionDir: string) {
     const loadTemplate = (ownerId: string): Promise<PDFDocument> => {
       if (!templateDocPromise) {
         templateDocPromise = (async () => {
-          for (const candidate of getAuthorizedTemplateCandidates(queue.templateFile, ownerId)) {
-            try {
-              return await PDFDocument.load(await fs.readFile(candidate));
-            } catch (readError) {
-              if ((readError as NodeJS.ErrnoException).code !== 'ENOENT') throw readError;
-            }
+          const templateBytes = await readAuthorizedTemplate(queue.templateFile, ownerId);
+          if (!templateBytes) {
+            throw new Error('Template not found');
           }
-          throw new Error('Template not found');
+          return await PDFDocument.load(templateBytes);
         })();
       }
       return templateDocPromise;

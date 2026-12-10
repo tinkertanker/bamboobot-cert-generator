@@ -7,6 +7,7 @@ import {
   getTemplateImagesDir,
   getTempImagesDir,
   resolvePathWithin,
+  resolveRealFileWithinUserDir,
 } from '@/lib/paths';
 
 export class PrivateFileAccessError extends Error {
@@ -48,8 +49,9 @@ export function getAuthorizedTemplateCandidates(templateFilename: string, userId
 
 export async function readAuthorizedTemplate(templateFilename: string, userId: string): Promise<Buffer | null> {
   const candidates = getAuthorizedTemplateCandidates(templateFilename, userId);
+  const isDevTemplate = /^dev-mode-template\.pdf$/i.test(templateFilename);
   if (isWorkers) {
-    if (/^dev-mode-template\.pdf$/i.test(templateFilename)) {
+    if (isDevTemplate) {
       return readWorkerAsset(`template_images/${templateFilename}`);
     }
     for (const prefix of ['template_images', 'temp_images']) {
@@ -58,9 +60,28 @@ export async function readAuthorizedTemplate(templateFilename: string, userId: s
     }
     return null;
   }
-  for (const candidate of candidates) {
+  if (isDevTemplate) {
+    for (const candidate of candidates) {
+      try {
+        return await fs.readFile(candidate);
+      } catch (readError) {
+        if ((readError as NodeJS.ErrnoException).code !== 'ENOENT') throw readError;
+      }
+    }
+    return null;
+  }
+
+  const userPrefix = `u_${userId}`;
+  for (const baseDir of [getTemplateImagesDir(), getTempImagesDir()]) {
+    const candidate = resolvePathWithin(baseDir, templateFilename);
+    if (!candidate) continue;
+    const resolved = resolveRealFileWithinUserDir(baseDir, userPrefix, candidate);
+    if (resolved.status === 'forbidden') {
+      throw new PrivateFileAccessError('Template does not belong to the current user', 403);
+    }
+    if (resolved.status === 'not_found') continue;
     try {
-      return await fs.readFile(candidate);
+      return await fs.readFile(resolved.realPath);
     } catch (readError) {
       if ((readError as NodeJS.ErrnoException).code !== 'ENOENT') throw readError;
     }
