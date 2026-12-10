@@ -87,7 +87,8 @@ export class FontManager {
       'Rubik-bold-italic': 'Rubik-BoldItalic.ttf',
     };
 
-    const key = `${family}-${bold ? 'bold' : 'regular'}${italic ? '-italic' : ''}`;
+    const variant = bold && italic ? 'bold-italic' : bold ? 'bold' : italic ? 'italic' : 'regular';
+    const key = `${family}-${variant}`;
     return fontMap[key] || null;
   }
 
@@ -102,7 +103,8 @@ export class FontManager {
    * Generate a cache key for a font variant
    */
   private getCacheKey(family: FontFamily, bold: boolean, italic: boolean): string {
-    return `${family}-${bold ? 'bold' : 'regular'}${italic ? '-italic' : ''}`;
+    const variant = bold && italic ? 'bold-italic' : bold ? 'bold' : italic ? 'italic' : 'regular';
+    return `${family}-${variant}`;
   }
 
   /**
