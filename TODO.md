@@ -80,7 +80,8 @@ would choose this in the summary modal shown when they click Generate.
 
 ## Refactoring follow-ups
 
-- [ ] Modernise the existing Playwright suite in a follow-up PR: add new `/app` specs beside the legacy `e2e/` suite (covering tutorial dismissal, the developer-tools disclosure and current accessible controls) and wire them as a separate, non-required CI job first. Keep the failing legacy suite visible until its replacement exercises the same workflows.
+- [x] Modernise the existing Playwright suite in a follow-up PR: add new `/app` specs beside the legacy `e2e/` suite (covering tutorial dismissal, the developer-tools disclosure and current accessible controls) and wire them as a separate, non-required CI job first. Keep the failing legacy suite visible until its replacement exercises the same workflows.
+- [ ] Retire the legacy root `e2e/*.spec.ts` specs once any remaining legacy coverage (for example pointer drag-and-drop and server-side PDF checks) is migrated into `e2e/app/` and the non-required `Playwright E2E (/app)` job has proven stable.
 - [ ] Split editor orchestration (`pages/app.tsx`) and bulk-email state (`BulkEmailModal`) along lifecycle boundaries, with end-to-end coverage for cancellation, project restore and PDF/email handoff before moving effects.
 - [ ] Review Node/Workers job-queue duplication separately. Preserve durable admission, leases, quota refunds and ambiguous-delivery semantics; these are intentional platform differences, not interchangeable implementations.
 - [ ] Apply the documented file naming convention to remaining legacy utility filenames when their owning areas next change; avoid a repository-wide path-only rename.

@@ -30,6 +30,7 @@
     "cleanup:old": "node scripts/cleanup-old-files.js",
     "cleanup:old:dry": "node scripts/cleanup-old-files.js --dry-run",
     "test:e2e": "playwright test",
+    "test:e2e:app": "playwright test e2e/app",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:debug": "playwright test --debug",
