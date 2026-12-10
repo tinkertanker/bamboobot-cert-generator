@@ -5,15 +5,6 @@ import type { Positions, EmailConfig } from '@/types/certificate';
 
 type AutosaveProps = Parameters<typeof useProjectAutosave>[0];
 
-// Mock ProjectStorage
-jest.mock('@/lib/project-storage', () => ({
-  ProjectStorage: {
-    saveProject: jest.fn(),
-    updateProject: jest.fn(),
-  },
-}));
-
-// Mock timers
 jest.useFakeTimers();
 
 describe('useProjectAutosave', () => {
@@ -46,19 +37,28 @@ describe('useProjectAutosave', () => {
     certificateFilename: 'test-cert.pdf',
   };
 
+  async function seedExistingProject(name = 'Existing Template'): Promise<string> {
+    const saved = await ProjectStorage.saveProject(
+      name,
+      mockPositions,
+      mockColumns,
+      '/test-image.jpg',
+      'test-cert.pdf',
+      mockTableData,
+      mockEmailConfig,
+      { isCloudStorage: false, provider: 'local' }
+    );
+    return saved.id!;
+  }
+
   beforeEach(() => {
+    localStorage.clear();
     jest.clearAllMocks();
-    (ProjectStorage.saveProject as jest.Mock).mockResolvedValue({
-      success: true,
-      id: 'test-template-id',
-    });
-    (ProjectStorage.updateProject as jest.Mock).mockResolvedValue({
-      success: true,
-    });
   });
 
   afterEach(() => {
     jest.clearAllTimers();
+    jest.restoreAllMocks();
   });
 
   describe('Session Name Generation', () => {
@@ -67,147 +67,122 @@ describe('useProjectAutosave', () => {
       
       expect(result.current.sessionName).toMatch(/^Session \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
     });
-
   });
 
   describe('Autosave Functionality', () => {
-    it('triggers autosave after 10 seconds when props change and template exists', async () => {
+    it('persists an existing project update to localStorage only after the full 10s debounce', async () => {
+      const existingId = await seedExistingProject();
       const onAutosave = jest.fn();
       const { result, rerender } = renderHook(
         (props) => useProjectAutosave(props),
-        { initialProps: { 
-          ...defaultProps, 
-          onAutosave,
-          currentProjectId: 'existing-template-id',
-          currentProjectName: 'Existing Template'
-        } }
+        {
+          initialProps: {
+            ...defaultProps,
+            onAutosave,
+            currentProjectId: existingId,
+            currentProjectName: 'Existing Template',
+          },
+        }
       );
 
-      // Change positions
       const newPositions = { ...mockPositions, name: { x: 150, y: 250 } };
-      rerender({ 
-        ...defaultProps, 
-        positions: newPositions, 
+      rerender({
+        ...defaultProps,
+        positions: newPositions,
         onAutosave,
-        currentProjectId: 'existing-template-id',
-        currentProjectName: 'Existing Template'
+        currentProjectId: existingId,
+        currentProjectName: 'Existing Template',
       });
 
-      // An existing project is saved with updateProject, and only after the full 10 s debounce
       await act(async () => {
         jest.advanceTimersByTime(9999);
         await Promise.resolve();
       });
-      expect(ProjectStorage.updateProject).not.toHaveBeenCalled();
+      expect(ProjectStorage.loadProject(existingId)?.positions).toEqual(mockPositions);
 
       await act(async () => {
         jest.advanceTimersByTime(1);
-        await Promise.resolve(); // Let microtasks run
+        await Promise.resolve();
       });
 
       await waitFor(() => {
-        expect(ProjectStorage.updateProject).toHaveBeenCalledWith(
-          'existing-template-id',
-          {
-            positions: newPositions,
-            columns: mockColumns,
-            tableData: mockTableData,
-            emailConfig: mockEmailConfig,
-            certificateImage: {
-              url: '/test-image.jpg',
-              filename: 'test-cert.pdf',
-              uploadedAt: expect.any(String),
-              isCloudStorage: false,
-              storageProvider: 'local'
-            }
-          }
-        );
+        expect(onAutosave).toHaveBeenCalledWith(existingId);
       });
-
-      expect(onAutosave).toHaveBeenCalledWith('existing-template-id');
+      expect(ProjectStorage.loadProject(existingId)).toMatchObject({
+        id: existingId,
+        positions: newPositions,
+        columns: mockColumns,
+        tableData: mockTableData,
+        emailConfig: mockEmailConfig,
+        certificateImage: {
+          url: '/test-image.jpg',
+          filename: 'test-cert.pdf',
+          isCloudStorage: false,
+          storageProvider: 'local',
+        },
+      });
       expect(result.current.lastAutosaved).toBeInstanceOf(Date);
     });
 
-    it('debounces autosave when multiple changes occur rapidly', async () => {
+    it('debounces rapid changes into a single persisted update with the latest positions', async () => {
+      const existingId = await seedExistingProject();
+      const updateSpy = jest.spyOn(ProjectStorage, 'updateProject');
       const { rerender } = renderHook(
         (props) => useProjectAutosave(props),
         { initialProps: defaultProps }
       );
 
-      // Make rapid changes
-      rerender({ 
-        ...defaultProps, 
+      rerender({
+        ...defaultProps,
         positions: { ...mockPositions, name: { x: 110, y: 210 } },
-        currentProjectId: 'existing-template-id',
-        currentProjectName: 'Existing Template'
+        currentProjectId: existingId,
+        currentProjectName: 'Existing Template',
       });
-      
-      act(() => {
-        jest.advanceTimersByTime(1000);
-      });
-      
-      rerender({ 
-        ...defaultProps, 
+      act(() => { jest.advanceTimersByTime(1000); });
+
+      rerender({
+        ...defaultProps,
         positions: { ...mockPositions, name: { x: 120, y: 220 } },
-        currentProjectId: 'existing-template-id',
-        currentProjectName: 'Existing Template'
+        currentProjectId: existingId,
+        currentProjectName: 'Existing Template',
       });
-      
-      act(() => {
-        jest.advanceTimersByTime(1000);
-      });
-      
-      rerender({ 
-        ...defaultProps, 
+      act(() => { jest.advanceTimersByTime(1000); });
+
+      rerender({
+        ...defaultProps,
         positions: { ...mockPositions, name: { x: 130, y: 230 } },
-        currentProjectId: 'existing-template-id',
-        currentProjectName: 'Existing Template'
+        currentProjectId: existingId,
+        currentProjectName: 'Existing Template',
       });
 
-      // Should not have saved yet
-      expect(ProjectStorage.updateProject).not.toHaveBeenCalled();
+      expect(updateSpy).not.toHaveBeenCalled();
 
-      // Fast forward to complete the debounce (need full 10000ms from last change)
       await act(async () => {
         jest.advanceTimersByTime(10000);
         await Promise.resolve();
       });
 
       await waitFor(() => {
-        // Should only save once with the latest values
-        expect(ProjectStorage.updateProject).toHaveBeenCalledTimes(1);
-        expect(ProjectStorage.updateProject).toHaveBeenCalledWith(
-          'existing-template-id',
-          {
-            positions: { ...mockPositions, name: { x: 130, y: 230 } },
-            columns: mockColumns,
-            tableData: mockTableData,
-            emailConfig: mockEmailConfig,
-            certificateImage: {
-              url: '/test-image.jpg',
-              filename: 'test-cert.pdf',
-              uploadedAt: expect.any(String),
-              isCloudStorage: false,
-              storageProvider: 'local'
-            }
-          }
-        );
+        expect(updateSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(ProjectStorage.loadProject(existingId)?.positions).toEqual({
+        ...mockPositions,
+        name: { x: 130, y: 230 },
       });
     });
 
-    it('does not autosave when no certificate is loaded', () => {
+    it('does not autosave when no certificate is loaded', async () => {
       const { rerender } = renderHook(
         (props) => useProjectAutosave(props),
-        { 
+        {
           initialProps: {
             ...defaultProps,
             certificateImageUrl: null,
             certificateFilename: null,
-          }
+          },
         }
       );
 
-      // Change positions
       rerender({
         ...defaultProps,
         certificateImageUrl: null,
@@ -219,17 +194,16 @@ describe('useProjectAutosave', () => {
         jest.advanceTimersByTime(10000);
       });
 
-      expect(ProjectStorage.saveProject).not.toHaveBeenCalled();
-      expect(ProjectStorage.updateProject).not.toHaveBeenCalled();
+      expect(await ProjectStorage.listProjects()).toHaveLength(0);
     });
 
-    it('does not autosave when data has not changed', async () => {
+    it('creates one session project in localStorage and skips structurally equal rerenders', async () => {
+      const saveSpy = jest.spyOn(ProjectStorage, 'saveProject');
       const { result, rerender } = renderHook(
         (props) => useProjectAutosave(props),
         { initialProps: defaultProps }
       );
 
-      // First trigger an autosave to establish baseline
       const newPositions = { ...mockPositions, name: { x: 150, y: 250 } };
       rerender({ ...defaultProps, positions: newPositions });
 
@@ -238,57 +212,55 @@ describe('useProjectAutosave', () => {
         await Promise.resolve();
       });
 
-      // With no current project, autosave creates a new session project
       await waitFor(() => {
-        expect(ProjectStorage.saveProject).toHaveBeenCalledTimes(1);
+        expect(saveSpy).toHaveBeenCalledTimes(1);
       });
-      expect(ProjectStorage.saveProject).toHaveBeenCalledWith(
-        result.current.sessionName,
-        newPositions,
-        mockColumns,
-        '/test-image.jpg',
-        'test-cert.pdf',
-        mockTableData,
-        mockEmailConfig,
-        { isCloudStorage: false, provider: 'local' }
-      );
+      const projects = await ProjectStorage.listProjects();
+      expect(projects).toHaveLength(1);
+      expect(ProjectStorage.loadProject(projects[0].id)).toMatchObject({
+        name: result.current.sessionName,
+        positions: newPositions,
+        columns: mockColumns,
+        tableData: mockTableData,
+        emailConfig: mockEmailConfig,
+        certificateImage: {
+          url: '/test-image.jpg',
+          filename: 'test-cert.pdf',
+          isCloudStorage: false,
+          storageProvider: 'local',
+        },
+      });
 
-      // Clear mock to check for subsequent calls
-      jest.clearAllMocks();
+      saveSpy.mockClear();
 
-      // Rerender with structurally equal data in a new object, which
-      // reschedules the debounce but must not save again
       rerender({ ...defaultProps, positions: { ...newPositions } });
-
       await act(async () => {
         jest.advanceTimersByTime(10000);
         await Promise.resolve();
       });
 
-      // Should not save again since data hasn't changed
-      expect(ProjectStorage.saveProject).not.toHaveBeenCalled();
+      expect(saveSpy).not.toHaveBeenCalled();
+      expect(await ProjectStorage.listProjects()).toHaveLength(1);
     });
 
-    it('sets isAutosaving during save operation', async () => {
-      let resolveSave: (value: any) => void;
-      const savePromise = new Promise((resolve) => {
+    it('sets isAutosaving during an in-flight save operation', async () => {
+      let resolveSave: (value: { success: boolean }) => void;
+      const savePromise = new Promise<{ success: boolean }>((resolve) => {
         resolveSave = resolve;
       });
-      
-      (ProjectStorage.updateProject as jest.Mock).mockReturnValue(savePromise);
+      jest.spyOn(ProjectStorage, 'updateProject').mockReturnValue(savePromise);
 
       const { result, rerender } = renderHook(() => useProjectAutosave({
         ...defaultProps,
         currentProjectId: 'existing-template-id',
-        currentProjectName: 'Existing Template'
+        currentProjectName: 'Existing Template',
       }));
 
-      // Trigger autosave
-      rerender({ 
-        ...defaultProps, 
+      rerender({
+        ...defaultProps,
         positions: { ...mockPositions, name: { x: 150, y: 250 } },
         currentProjectId: 'existing-template-id',
-        currentProjectName: 'Existing Template'
+        currentProjectName: 'Existing Template',
       });
 
       await act(async () => {
@@ -300,7 +272,6 @@ describe('useProjectAutosave', () => {
         expect(result.current.isAutosaving).toBe(true);
       });
 
-      // Resolve save
       await act(async () => {
         resolveSave!({ success: true });
         await Promise.resolve();
@@ -313,20 +284,19 @@ describe('useProjectAutosave', () => {
 
     it('handles autosave errors gracefully', async () => {
       const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
-      (ProjectStorage.updateProject as jest.Mock).mockRejectedValue(new Error('Save failed'));
+      jest.spyOn(ProjectStorage, 'updateProject').mockRejectedValue(new Error('Save failed'));
 
       const { result, rerender } = renderHook(() => useProjectAutosave({
         ...defaultProps,
         currentProjectId: 'existing-template-id',
-        currentProjectName: 'Existing Template'
+        currentProjectName: 'Existing Template',
       }));
 
-      // Trigger autosave
-      rerender({ 
-        ...defaultProps, 
+      rerender({
+        ...defaultProps,
         positions: { ...mockPositions, name: { x: 150, y: 250 } },
         currentProjectId: 'existing-template-id',
-        currentProjectName: 'Existing Template'
+        currentProjectName: 'Existing Template',
       });
 
       act(() => {
@@ -339,32 +309,27 @@ describe('useProjectAutosave', () => {
 
       expect(result.current.isAutosaving).toBe(false);
       expect(result.current.lastAutosaved).toBeNull();
-
-      consoleErrorSpy.mockRestore();
     });
   });
 
   describe('Manual Save', () => {
-    it('saves template with custom name', async () => {
+    it('persists a project with custom name into localStorage', async () => {
       const { result } = renderHook(() => useProjectAutosave(defaultProps));
 
-      let saveResult;
+      let saveResult: { success: boolean; id?: string; error?: string } | undefined;
       await act(async () => {
         saveResult = await result.current.manualSave('My Custom Template');
       });
 
-      expect(ProjectStorage.saveProject).toHaveBeenCalledWith(
-        'My Custom Template',
-        mockPositions,
-        mockColumns,
-        '/test-image.jpg',
-        'test-cert.pdf',
-        mockTableData,
-        mockEmailConfig,
-        { isCloudStorage: false, provider: 'local' }
-      );
-
-      expect(saveResult).toEqual({ success: true, id: 'test-template-id' });
+      expect(saveResult?.success).toBe(true);
+      expect(saveResult?.id).toEqual(expect.any(String));
+      expect(ProjectStorage.loadProject(saveResult!.id!)).toMatchObject({
+        name: 'My Custom Template',
+        positions: mockPositions,
+        columns: mockColumns,
+        tableData: mockTableData,
+        emailConfig: mockEmailConfig,
+      });
       expect(result.current.lastAutosaved).toBeInstanceOf(Date);
     });
 
@@ -381,11 +346,11 @@ describe('useProjectAutosave', () => {
       });
 
       expect(saveResult).toEqual({ success: false, error: 'No certificate image to save' });
-      expect(ProjectStorage.saveProject).not.toHaveBeenCalled();
+      expect(await ProjectStorage.listProjects()).toHaveLength(0);
     });
 
     it('handles save errors', async () => {
-      (ProjectStorage.saveProject as jest.Mock).mockResolvedValue({
+      jest.spyOn(ProjectStorage, 'saveProject').mockResolvedValue({
         success: false,
         error: 'Storage error',
       });
@@ -399,50 +364,38 @@ describe('useProjectAutosave', () => {
 
       expect(saveResult).toEqual({ success: false, error: 'Storage error' });
     });
-
   });
 
   describe('Email Config Handling', () => {
-    it('saves without email config when null', async () => {
+    it('persists without emailConfig when null', async () => {
       const { result } = renderHook(() => useProjectAutosave({
         ...defaultProps,
         emailConfig: null,
       }));
 
+      let saveResult: { success: boolean; id?: string } | undefined;
       await act(async () => {
-        await result.current.manualSave('No Email Template');
+        saveResult = await result.current.manualSave('No Email Template');
       });
 
-      expect(ProjectStorage.saveProject).toHaveBeenCalledWith(
-        'No Email Template',
-        mockPositions,
-        mockColumns,
-        '/test-image.jpg',
-        'test-cert.pdf',
-        mockTableData,
-        undefined,
-        { isCloudStorage: false, provider: 'local' }
-      );
+      const loaded = ProjectStorage.loadProject(saveResult!.id!);
+      expect(loaded?.name).toBe('No Email Template');
+      expect(loaded?.emailConfig).toBeUndefined();
     });
   });
 
   describe('Cleanup', () => {
-    it('clears timeout on unmount', () => {
+    it('clears timeout on unmount without writing to localStorage', async () => {
       const { unmount, rerender } = renderHook(() => useProjectAutosave(defaultProps));
 
-      // Trigger a change to start the timeout
       rerender({ ...defaultProps, positions: { ...mockPositions, name: { x: 150, y: 250 } } });
-
-      // Unmount before timeout completes
       unmount();
 
-      // Fast forward past the debounce
       act(() => {
         jest.advanceTimersByTime(10000);
       });
 
-      // Should not have called saveTemplate
-      expect(ProjectStorage.saveProject).not.toHaveBeenCalled();
+      expect(await ProjectStorage.listProjects()).toHaveLength(0);
     });
   });
 });

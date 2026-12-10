@@ -5,18 +5,6 @@ import { SaveProjectModal } from '@/components/modals/SaveProjectModal';
 import { ProjectStorage } from '@/lib/project-storage';
 import type { Positions, EmailConfig } from '@/types/certificate';
 
-// Mock the template storage
-jest.mock('@/lib/project-storage', () => ({
-  ProjectStorage: {
-    saveProject: jest.fn(),
-    getStorageInfo: jest.fn().mockReturnValue({
-      used: 1024 * 1024, // 1MB used
-      limit: 5 * 1024 * 1024, // 5MB limit
-      percentage: 20
-    })
-  }
-}));
-
 // Mock storage config
 jest.mock('@/lib/storage-config', () => ({
   __esModule: true,
@@ -55,7 +43,12 @@ describe('SaveProjectModal', () => {
   };
 
   beforeEach(() => {
+    localStorage.clear();
     jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   it('renders when open', () => {
@@ -84,19 +77,12 @@ describe('SaveProjectModal', () => {
     expect(screen.getByText('1 configured text field')).toBeInTheDocument();
     expect(screen.getByText('2 data columns')).toBeInTheDocument();
     expect(screen.getByText('Email configuration')).toBeInTheDocument();
-    // Check for "Certificate image" and "Local" separately as they're in different elements
     expect(screen.getByText(/Certificate image/)).toBeInTheDocument();
     expect(screen.getByText('Local')).toBeInTheDocument();
   });
 
-  it('saves template successfully', async () => {
-    const mockSaveTemplate = ProjectStorage.saveProject as jest.Mock;
-    mockSaveTemplate.mockResolvedValue({
-      success: true,
-      id: 'template-123'
-    });
-
-    render(<SaveProjectModal {...defaultProps} />);
+  it('persists the project into localStorage and reloads identical data', async () => {
+    render(<SaveProjectModal {...defaultProps} emailConfig={mockEmailConfig} />);
     
     const input = screen.getByLabelText('Project Name');
     fireEvent.change(input, { target: { value: 'My Test Template' } });
@@ -105,36 +91,36 @@ describe('SaveProjectModal', () => {
     fireEvent.click(saveButton);
     
     await waitFor(() => {
-      expect(mockSaveTemplate).toHaveBeenCalledWith(
-        'My Test Template',
-        mockPositions,
-        mockColumns,
-        '/temp_images/certificate.jpg',
-        'certificate.pdf',
-        expect.any(Array), // tableData
-        undefined,
-        {
-          isCloudStorage: false,
-          provider: 'local'
-        }
-      );
-      expect(defaultProps.onSaveSuccess).toHaveBeenCalledWith('template-123', 'My Test Template');
+      expect(defaultProps.onSaveSuccess).toHaveBeenCalledWith(expect.any(String), 'My Test Template');
       expect(defaultProps.onClose).toHaveBeenCalled();
+    });
+
+    const savedId = defaultProps.onSaveSuccess.mock.calls[0][0] as string;
+    const loaded = ProjectStorage.loadProject(savedId);
+    expect(loaded).toMatchObject({
+      id: savedId,
+      name: 'My Test Template',
+      positions: mockPositions,
+      columns: mockColumns,
+      tableData: defaultProps.tableData,
+      emailConfig: mockEmailConfig,
+      certificateImage: {
+        url: '/temp_images/certificate.jpg',
+        filename: 'certificate.pdf',
+        isCloudStorage: false,
+        storageProvider: 'local',
+      },
     });
   });
 
   it('disables save button when template name is empty', () => {
     render(<SaveProjectModal {...defaultProps} />);
     
-    // Find the button by its text content
     const buttons = screen.getAllByRole('button');
     const saveButton = buttons.find(btn => btn.textContent?.includes('Save Project'));
     expect(saveButton).toBeDefined();
-    
-    // Check that the button is disabled when template name is empty
     expect(saveButton).toBeDisabled();
     
-    // Type a name and check that button is enabled
     const input = screen.getByLabelText('Project Name');
     fireEvent.change(input, { target: { value: 'Test Template' } });
     
@@ -153,11 +139,11 @@ describe('SaveProjectModal', () => {
     await waitFor(() => {
       expect(screen.getByText('No certificate image found. Please upload a certificate first.')).toBeInTheDocument();
     });
+    expect(await ProjectStorage.listProjects()).toHaveLength(0);
   });
 
   it('handles save error', async () => {
-    const mockSaveTemplate = ProjectStorage.saveProject as jest.Mock;
-    mockSaveTemplate.mockResolvedValue({
+    jest.spyOn(ProjectStorage, 'saveProject').mockResolvedValue({
       success: false,
       error: 'Storage limit exceeded'
     });
@@ -175,16 +161,15 @@ describe('SaveProjectModal', () => {
     });
   });
 
-  it('displays storage usage indicator', () => {
+  it('displays storage usage indicator from real localStorage', () => {
     render(<SaveProjectModal {...defaultProps} />);
     
     expect(screen.getByText('Browser storage')).toBeInTheDocument();
-    expect(screen.getByText('20% used')).toBeInTheDocument();
+    expect(screen.getByText('0% used')).toBeInTheDocument();
   });
 
   it('shows warning when storage is nearly full', () => {
-    const mockGetStorageInfo = ProjectStorage.getStorageInfo as jest.Mock;
-    mockGetStorageInfo.mockReturnValue({
+    jest.spyOn(ProjectStorage, 'getStorageInfo').mockReturnValue({
       used: 4.5 * 1024 * 1024,
       limit: 5 * 1024 * 1024,
       percentage: 90
@@ -196,56 +181,49 @@ describe('SaveProjectModal', () => {
     expect(screen.getByText('Storage is nearly full. Consider deleting old projects.')).toBeInTheDocument();
   });
 
-  it('saves project when pressing Enter in the name input', async () => {
-    const mockSave = ProjectStorage.saveProject as jest.Mock;
-    mockSave.mockResolvedValue({ success: true, id: 'template-123' });
-
+  it('saves project into localStorage when pressing Enter in the name input', async () => {
     render(<SaveProjectModal {...defaultProps} />);
 
     const input = screen.getByLabelText('Project Name');
-    await userEvent.type(input, 'My Test Template');
+    await userEvent.type(input, 'Enter Saved Project');
 
-    // Submit the surrounding form (simulates pressing Enter)
     fireEvent.submit(input);
 
     await waitFor(() => {
-      expect(mockSave).toHaveBeenCalled();
-      expect(defaultProps.onSaveSuccess).toHaveBeenCalledWith('template-123', 'My Test Template');
+      expect(defaultProps.onSaveSuccess).toHaveBeenCalledWith(expect.any(String), 'Enter Saved Project');
     });
+    const savedId = defaultProps.onSaveSuccess.mock.calls[0][0] as string;
+    expect(ProjectStorage.loadProject(savedId)?.name).toBe('Enter Saved Project');
   });
 
   it('shows error on Enter when name is empty', async () => {
+    const saveSpy = jest.spyOn(ProjectStorage, 'saveProject');
     render(<SaveProjectModal {...defaultProps} />);
     const input = screen.getByLabelText('Project Name');
     
-    // Submit the form with empty name (simulates pressing Enter)
     fireEvent.submit(input);
     
     await waitFor(() => {
       expect(screen.getByText('Please enter a project name')).toBeInTheDocument();
-      expect(ProjectStorage.saveProject).not.toHaveBeenCalled();
+      expect(saveSpy).not.toHaveBeenCalled();
       expect(defaultProps.onClose).not.toHaveBeenCalled();
     });
   });
 
   it('does not trigger an extra save on Enter while saving', async () => {
-    const mockSave = ProjectStorage.saveProject as jest.Mock;
     let resolveSave: (v?: unknown) => void = () => {};
     const pending = new Promise((resolve) => { resolveSave = resolve; });
-    mockSave.mockImplementation(() => pending.then(() => ({ success: true, id: 'p1' })));
+    const saveSpy = jest.spyOn(ProjectStorage, 'saveProject')
+      .mockImplementation(() => pending.then(() => ({ success: true, id: 'p1' })));
 
     render(<SaveProjectModal {...defaultProps} />);
     const input = screen.getByLabelText('Project Name');
     await userEvent.type(input, 'Slow Save');
 
-    // Click save to start saving
     fireEvent.click(screen.getByRole('button', { name: /Save Project/i }));
-
-    // Try to submit form again during the pending save (simulates pressing Enter)
     fireEvent.submit(input);
-    expect(mockSave).toHaveBeenCalledTimes(1);
+    expect(saveSpy).toHaveBeenCalledTimes(1);
 
-    // Finish pending save
     resolveSave();
     await waitFor(() => {
       expect(defaultProps.onSaveSuccess).toHaveBeenCalledWith('p1', 'Slow Save');
@@ -253,8 +231,10 @@ describe('SaveProjectModal', () => {
   });
 
   it('disables save button when saving', async () => {
-    const mockSaveTemplate = ProjectStorage.saveProject as jest.Mock;
-    mockSaveTemplate.mockImplementation(() => new Promise(resolve => setTimeout(resolve, 100)));
+    let resolveSave: (v: { success: boolean; id?: string; error?: string }) => void = () => {};
+    jest.spyOn(ProjectStorage, 'saveProject').mockImplementation(
+      () => new Promise<{ success: boolean; id?: string; error?: string }>((resolve) => { resolveSave = resolve; })
+    );
 
     render(<SaveProjectModal {...defaultProps} />);
     
@@ -266,17 +246,20 @@ describe('SaveProjectModal', () => {
     
     expect(saveButton).toBeDisabled();
     expect(screen.getByText('Saving…')).toBeInTheDocument();
+
+    resolveSave({ success: true, id: 'done' });
+    await waitFor(() => expect(defaultProps.onClose).toHaveBeenCalled());
   });
 
   it('cancel button does not submit the form', () => {
+    const saveSpy = jest.spyOn(ProjectStorage, 'saveProject');
     render(<SaveProjectModal {...defaultProps} />);
     
     const cancelButton = screen.getByRole('button', { name: 'Cancel' });
     expect(cancelButton).toHaveAttribute('type', 'button');
     
-    // Clicking cancel should not trigger save
     fireEvent.click(cancelButton);
-    expect(ProjectStorage.saveProject).not.toHaveBeenCalled();
+    expect(saveSpy).not.toHaveBeenCalled();
     expect(defaultProps.onClose).toHaveBeenCalled();
   });
 });
