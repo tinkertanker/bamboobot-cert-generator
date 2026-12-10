@@ -26,7 +26,7 @@ async function waitForTerminalProgress(sessionId: string, timeoutMs = 5000) {
     const res = httpMocks.createResponse();
     await handler(req as never, res as never);
     lastProgress = res._getJSONData();
-    if (lastProgress?.status === 'completed' || lastProgress?.status === 'failed') {
+    if (lastProgress?.status === 'completed' || lastProgress?.status === 'error') {
       return lastProgress;
     }
     await new Promise(resolve => setTimeout(resolve, 25));

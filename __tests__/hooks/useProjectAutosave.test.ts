@@ -86,9 +86,20 @@ describe('useProjectAutosave', () => {
       );
 
       const newPositions = { ...mockPositions, name: { x: 150, y: 250 } };
+      const updatedColumns = ['name', 'date', 'award'];
+      const updatedTableData = [{ name: 'Grace Hopper', date: '2026-12-10', award: 'Honours' }];
+      const updatedEmailConfig: EmailConfig = {
+        ...mockEmailConfig,
+        subject: 'Updated Certificate Subject',
+      };
       rerender({
         ...defaultProps,
         positions: newPositions,
+        columns: updatedColumns,
+        tableData: updatedTableData,
+        emailConfig: updatedEmailConfig,
+        certificateImageUrl: '/updated-image.jpg',
+        certificateFilename: 'updated-cert.pdf',
         onAutosave,
         currentProjectId: existingId,
         currentProjectName: 'Existing Template',
@@ -111,12 +122,12 @@ describe('useProjectAutosave', () => {
       expect(ProjectStorage.loadProject(existingId)).toMatchObject({
         id: existingId,
         positions: newPositions,
-        columns: mockColumns,
-        tableData: mockTableData,
-        emailConfig: mockEmailConfig,
+        columns: updatedColumns,
+        tableData: updatedTableData,
+        emailConfig: updatedEmailConfig,
         certificateImage: {
-          url: '/test-image.jpg',
-          filename: 'test-cert.pdf',
+          url: '/updated-image.jpg',
+          filename: 'updated-cert.pdf',
           isCloudStorage: false,
           storageProvider: 'local',
         },

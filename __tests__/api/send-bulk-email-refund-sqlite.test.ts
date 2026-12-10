@@ -115,12 +115,17 @@ describe('bulk email queue to SQLite quota refund seam', () => {
         method: 'POST',
         body: {
           emails: [
+            // Distinct recipient weights (1 sent, 2 rejected, 4 ambiguous) so only
+            // refunding the rejected item produces +5 (15 daily / 30 lifetime).
             { to: 'sent@example.com', certificateUrl: createSignedGeneratedFileUrl('u_u1/sent.pdf') },
             {
               to: 'rejected1@example.com,rejected2@example.com',
               certificateUrl: createSignedGeneratedFileUrl('u_u1/rejected.pdf'),
             },
-            { to: 'ambiguous@example.com', certificateUrl: createSignedGeneratedFileUrl('u_u1/ambiguous.pdf') },
+            {
+              to: 'ambiguous1@example.com,ambiguous2@example.com,ambiguous3@example.com,ambiguous4@example.com',
+              certificateUrl: createSignedGeneratedFileUrl('u_u1/ambiguous.pdf'),
+            },
           ],
           config: { senderName: 'Trainer', subject: 'Certificate', message: 'Hello' },
           sessionId,
@@ -136,14 +141,14 @@ describe('bulk email queue to SQLite quota refund seam', () => {
         return poll.res._getJSONData().status === 'completed';
       });
 
-      // Wait for the microtask-flushed SQLite refund of the 2 rejected recipients.
+      // Wait for the microtask-flushed SQLite refund of the 2 rejected recipients (10+7-2=15, 25+7-2=30).
       await waitForCondition(
         async () => {
           const row = await prisma.user.findUniqueOrThrow({
             where: { id: 'u1' },
             select: { dailyEmailCount: true, lifetimeEmailCount: true },
           });
-          return row.dailyEmailCount === 12 && row.lifetimeEmailCount === 27;
+          return row.dailyEmailCount === 15 && row.lifetimeEmailCount === 30;
         },
         async () => JSON.stringify(await prisma.user.findUnique({
           where: { id: 'u1' },
@@ -156,7 +161,7 @@ describe('bulk email queue to SQLite quota refund seam', () => {
       expect(await prisma.user.findUniqueOrThrow({
         where: { id: 'u1' },
         select: { dailyEmailCount: true, lifetimeEmailCount: true },
-      })).toEqual({ dailyEmailCount: 12, lifetimeEmailCount: 27 });
+      })).toEqual({ dailyEmailCount: 15, lifetimeEmailCount: 30 });
       expect(mockSendEmail).toHaveBeenCalledTimes(3);
     } finally {
       errorSpy.mockRestore();

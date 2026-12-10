@@ -212,6 +212,7 @@ describe('differential checks for PDF payload normalisers and custom font loader
           expect(serverFont).toBeDefined();
           expect(serverFont).not.toBe(serverStandard.helvetica);
           const serverWidth = serverFont!.widthOfTextAtSize(sample, 24);
+          const serverFontName = serverFont!.name.replace(/^[A-Z]{6}\+/, '');
 
           // Real client Web Worker variant resolver (bundled into public/pdf-worker.js).
           const workerVariants = resolveCustomFontVariants(usedKeys, 'https://example.test');
@@ -224,12 +225,14 @@ describe('differential checks for PDF payload normalisers and custom font loader
             family,
             bold,
             italic,
+            fontName: workerFont.name.replace(/^[A-Z]{6}\+/, ''),
             width: workerFont.widthOfTextAtSize(sample, 24),
           }).toEqual({
             source: 'worker',
             family,
             bold,
             italic,
+            fontName: serverFontName,
             width: serverWidth,
           });
 
@@ -242,12 +245,14 @@ describe('differential checks for PDF payload normalisers and custom font loader
             family,
             bold,
             italic,
+            fontName: clientFont.name.replace(/^[A-Z]{6}\+/, ''),
             width: clientFont.widthOfTextAtSize(sample, 24),
           }).toEqual({
             source: 'font-manager',
             family,
             bold,
             italic,
+            fontName: serverFontName,
             width: serverWidth,
           });
         }
