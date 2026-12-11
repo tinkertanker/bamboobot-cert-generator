@@ -37,7 +37,7 @@ export async function openApp(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Bamboobot', level: 1, exact: true })).toBeVisible();
 
   const skipTutorial = page.getByRole('button', { name: 'Skip Tutorial' });
-  if (await skipTutorial.isVisible({ timeout: 3000 }).catch(() => false)) {
+  if (await skipTutorial.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) {
     await skipTutorial.click();
     await expect(skipTutorial).toBeHidden();
   }
