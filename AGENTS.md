@@ -14,6 +14,7 @@ npm run dev                # builds the PDF worker, then starts the app
 
 npm test -- <file>         # run one Jest file (prefer this)
 npm test                   # full Jest suite; builds run separately, without deleting build/cache directories from tests
+npm run test:e2e:app       # run modern /app Playwright specs against the local dev server
 npm run lint               # ESLint CLI; Next 16 does not run lint during builds
 npm run build              # production build, also type-checks app and test code
 npm run build:worker       # rebuild public/pdf-worker.js after changing worker or shared PDF code
@@ -23,7 +24,7 @@ npm run build:cloudflare   # enables Workers + server project persistence; stagi
 npx wrangler deploy --dry-run --outdir /tmp/bamboobot-worker  # local packaging only, not deployment
 ```
 
-CI runs the Node application build (including the PDF worker), `npm test`, `npm run lint`, the Cloudflare build and a Wrangler dry run on Node 22. Both Node and Workers builds are required; their runtime/persistence settings differ. CI does not deploy, and the Playwright E2E tests are not run in CI.
+CI runs the Node application build (including the PDF worker), `npm test`, `npm run lint`, the Cloudflare build and a Wrangler dry run on Node 22. Both Node and Workers builds are required; their runtime/persistence settings differ. CI does not deploy. A separate, non-required workflow (`.github/workflows/e2e.yml`) runs `npm run test:e2e:app`; the legacy root `e2e/*.spec.ts` specs remain outside CI until retired.
 
 ## How it works, and what is easy to get wrong
 
