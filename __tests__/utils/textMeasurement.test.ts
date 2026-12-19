@@ -60,6 +60,22 @@ describe('splitTextIntoLines', () => {
     });
   });
 
+  it('marks overflow even when only the final word is hidden', () => {
+    withMockedMeasurement(({ splitTextIntoLines }) => {
+      for (let limit = 1; limit <= 5; limit++) {
+        const words = ['Alpha', 'Bravo', 'Gamma', 'Delta', 'Oscar'].slice(0, limit);
+        // One word fits per line. Vary how much room remains for the ellipsis.
+        for (let chars = 5; chars <= 8; chars++) {
+          const text = words.join(' ');
+          expect(splitTextIntoLines(text, chars * 5, 10, limit)).toEqual(words);
+          expect(splitTextIntoLines(`${text} Extra`, chars * 5, 10, limit)).toEqual([
+            ...words.slice(0, -1), words[limit - 1].slice(0, chars - 3) + '...'
+          ]);
+        }
+      }
+    });
+  });
+
   it('returns an empty array for empty text or non-positive maxLines', () => {
     withMockedMeasurement(({ splitTextIntoLines }) => {
       expect(splitTextIntoLines('', 100, 10)).toEqual([]);

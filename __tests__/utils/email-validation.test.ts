@@ -97,18 +97,16 @@ describe('email validation and recipient parsing', () => {
       expect(rejected).toEqual(['a@b.com.']);
     });
 
-    it('splits semicolon-separated recipients like comma-separated ones', () => {
-      expect(parseRecipientsDetailed('a@b.com; c@d.com')).toEqual({
-        valid: ['a@b.com', 'c@d.com'],
-        rejected: [],
-      });
-    });
-
-    it('handles mixed and repeated separators without producing empty tokens', () => {
-      expect(parseRecipientsDetailed('a@b.com;;c@d.com, ;e@f.com')).toEqual({
-        valid: ['a@b.com', 'c@d.com', 'e@f.com'],
-        rejected: [],
-      });
+    it('preserves recipient order, deduplication and rejections across separator combinations', () => {
+      const separators = [',', '; ', ';;', ', ;'];
+      for (const first of separators) {
+        for (const second of separators) {
+          const input = `A@b.test${first}c@d.test${second}a@b.test`;
+          const valid = ['a@b.test', 'c@d.test'];
+          expect(parseRecipientsDetailed(input)).toEqual({ valid, rejected: [] });
+          expect(parseRecipientsDetailed(`${input}${first}Bad`)).toEqual({ valid, rejected: ['Bad'] });
+        }
+      }
     });
   });
 });

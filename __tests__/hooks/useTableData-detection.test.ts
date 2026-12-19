@@ -241,31 +241,33 @@ describe('useTableData Auto-Detection', () => {
     });
   });
 
+  it('detects a mixed recipient cell regardless of the valid address position', async () => {
+    const { result } = renderHook(() => useTableData());
+    for (let position = 0; position < 4; position++) {
+      const tokens = ['missing', 'unknown', 'none'];
+      tokens.splice(position, 0, 'ada@example.test');
+      const input = `Name\tContact\nAda\t${tokens.join(', ')}\nBo\tmissing`;
+      await act(async () => { await result.current.loadSessionData(input, false, true); });
+      expect(result.current.detectedEmailColumn).toBe('Contact');
+
+      await act(async () => { await result.current.loadSessionData(`${input}\nCy\tnone`, false, true); });
+      expect(result.current.detectedEmailColumn).toBeNull();
+    }
+  });
+
   describe('CSV Parsing Edge Cases', () => {
-    it('should keep a quoted field containing a comma as a single column', async () => {
+    it('round-trips quoted CSV cells without shifting neighbouring columns', async () => {
       const { result } = renderHook(() => useTableData());
-
+      const parts = ['', 'Doe, John', 'He said "hi"', '"', ','];
+      const rows = parts.flatMap(left => parts.map(right => ({
+        'Column 1': left + right, 'Column 2': right + left, 'Column 3': '42'
+      })));
+      const quote = (cell: string) => `"${cell.replaceAll('"', '""')}"`;
+      const csv = rows.map(row => `${quote(row['Column 1'])},${quote(row['Column 2'])},42`).join('\n');
       await act(async () => {
-        await result.current.loadSessionData('"Doe, John",42', true, false); // CSV mode, no headers
+        await result.current.loadSessionData(csv, true, false);
       });
-
-      const firstRow = result.current.tableData[0];
-      expect(Object.keys(firstRow)).toEqual(['Column 1', 'Column 2']);
-      expect(firstRow['Column 1']).toBe('Doe, John');
-      expect(firstRow['Column 2']).toBe('42');
-    });
-
-    it('should preserve RFC-4180 escaped quotes ("") as literal quotes', async () => {
-      const { result } = renderHook(() => useTableData());
-
-      await act(async () => {
-        await result.current.loadSessionData('"He said ""hi""",x', true, false); // CSV mode, no headers
-      });
-
-      const firstRow = result.current.tableData[0];
-      expect(Object.keys(firstRow)).toEqual(['Column 1', 'Column 2']);
-      expect(firstRow['Column 1']).toBe('He said "hi"');
-      expect(firstRow['Column 2']).toBe('x');
+      expect(result.current.tableData).toEqual(rows);
     });
 
     it('should let duplicate header names collapse to the last column (pinned current behavior)', async () => {

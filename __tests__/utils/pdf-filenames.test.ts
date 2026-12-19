@@ -42,14 +42,18 @@ describe('UniquePdfFilenameAllocator', () => {
     );
   });
 
-  it('falls back to "certificate" for an empty base instead of an extension-only file', () => {
-    const allocator = new UniquePdfFilenameAllocator();
-
-    expect([
-      allocator.allocate(''),
-      allocator.allocate(''),
-      allocator.allocate('')
-    ]).toEqual(['certificate.pdf', 'certificate-1.pdf', 'certificate-2.pdf']);
+  it('allocates blanks from the same sequence as explicit certificate names', () => {
+    const bases = ['', 'certificate'];
+    for (const first of bases) {
+      for (const second of bases) {
+        for (const third of bases) {
+          const allocator = new UniquePdfFilenameAllocator();
+          expect([first, second, third].map(base => allocator.allocate(base))).toEqual([
+            'certificate.pdf', 'certificate-1.pdf', 'certificate-2.pdf'
+          ]);
+        }
+      }
+    }
   });
 
   it('sanitizes non-alphanumeric bases to underscores (pinned current behavior)', () => {
