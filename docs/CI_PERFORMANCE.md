@@ -1,3 +1,34 @@
+# Parallel CI jobs — 24 December 2026
+
+[PR #99](https://github.com/tinkertanker/bamboobot-cert-generator/pull/99) splits
+the single `test (22.x)` job into three parallel jobs: lint and Jest, the Node
+build, and the Cloudflare build with Wrangler packaging. A small job keeps the
+required check name `test (22.x)`. It runs with `always()` and fails unless all
+three succeeded, so a failed or cancelled dependency cannot turn into a passing
+skip. Triggers, concurrency and every check command are unchanged.
+
+**Wall time fell from a 181-second median to 108 seconds.** Jest was never the
+bottleneck: in the 19 runs of the previous 30 days (all passing), the median job
+spent 31 s installing, 37 s on the Node build and 56 s on the Cloudflare build,
+against 22 s in Jest.
+
+| Measurement | Before: one job, 19 runs (24 Nov–24 Dec) | After: parallel jobs, 5 runs |
+| --- | ---: | ---: |
+| First job start to `test (22.x)` done, median | 181 s (131–243) | 108 s (97–139) |
+| Runner seconds, all jobs, median | 181 s | 244 s (211–290) |
+
+After-runs: [51675303578](https://github.com/tinkertanker/bamboobot-cert-generator/actions/runs/51675303578)
+attempts 1–3 of [51677684559](https://github.com/tinkertanker/bamboobot-cert-generator/actions/runs/51677684559)
+and [51678596891](https://github.com/tinkertanker/bamboobot-cert-generator/actions/runs/51678596891).
+The longest job is now one of the two builds (54–125 s, including about 25 s of
+install). The aggregating job adds a few seconds of scheduling.
+
+**This trades runner time for wall time.** Each job installs dependencies
+separately, adding about 60 runner seconds per run. The repository is public on
+standard runners, so this has no billing cost. The PDF worker's webpack cache no
+longer saves compilation in CI, since each job builds the worker once; it still
+helps local builds.
+
 # CI performance audit — 17 November 2026
 
 Baseline revision: `a5814536b4e7239e740ba95b5c2cfe0d6f152948`.
