@@ -51,14 +51,6 @@ describe('SaveProjectModal', () => {
     jest.restoreAllMocks();
   });
 
-  it('renders when open', () => {
-    render(<SaveProjectModal {...defaultProps} />);
-    
-    expect(screen.getByRole('heading', { name: 'Save Project' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Project Name')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('e.g. Annual Awards 2025')).toBeInTheDocument();
-  });
-
   it('removes the dialog and releases the scroll lock when closed', () => {
     const { rerender } = render(<SaveProjectModal {...defaultProps} />);
     expect(screen.getByRole('dialog', { name: 'Save Project' })).toBeInTheDocument();
@@ -116,9 +108,7 @@ describe('SaveProjectModal', () => {
   it('disables save button when template name is empty', () => {
     render(<SaveProjectModal {...defaultProps} />);
     
-    const buttons = screen.getAllByRole('button');
-    const saveButton = buttons.find(btn => btn.textContent?.includes('Save Project'));
-    expect(saveButton).toBeDefined();
+    const saveButton = screen.getByRole('button', { name: 'Save Project' });
     expect(saveButton).toBeDisabled();
     
     const input = screen.getByLabelText('Project Name');

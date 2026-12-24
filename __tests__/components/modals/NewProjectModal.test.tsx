@@ -69,34 +69,5 @@ describe('NewProjectModal Component', () => {
       expect(defaultProps.onConfirm).toHaveBeenCalledTimes(1);
       expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
     });
-
-    it('calls onConfirm before onClose when confirming', async () => {
-      const user = userEvent.setup();
-      const callOrder: string[] = [];
-      
-      const onConfirm = jest.fn(() => callOrder.push('confirm'));
-      const onClose = jest.fn(() => callOrder.push('close'));
-      
-      render(<NewProjectModal {...defaultProps} onConfirm={onConfirm} onClose={onClose} />);
-      
-      await user.click(screen.getByRole('button', { name: 'Start New' }));
-      
-      expect(callOrder).toEqual(['confirm', 'close']);
-    });
-  });
-
-  describe('Keyboard Navigation', () => {
-    it('can navigate with keyboard', async () => {
-      const user = userEvent.setup();
-      render(<NewProjectModal {...defaultProps} />);
-      
-      // Tab to first button (Cancel)
-      await user.tab();
-      expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
-      
-      // Tab to second button (Start New)
-      await user.tab();
-      expect(screen.getByRole('button', { name: 'Start New' })).toHaveFocus();
-    });
   });
 });

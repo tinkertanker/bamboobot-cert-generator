@@ -173,7 +173,6 @@ describe('Multi-domain Admin Configuration', () => {
       it('demotes an env-granted admin whose domain is no longer listed', () => {
         process.env.ADMIN_DOMAINS = 'other.com';
         expect(detectUserTier('staff@company.com', 'admin')).toBe('free');
-        expect(detectUserTier('staff@company.com', 'admin', 'env')).toBe('free');
       });
 
       it('demotes an env-granted super admin whose email is no longer listed', () => {

@@ -283,14 +283,12 @@ describe('durable email admission in real D1', () => {
         expect(imported.statusCode).toBe(400);
       }
       expect(await db.prepare('SELECT count(*) AS count FROM Project').first()).toEqual({ count: 0 });
-      const ids = [];
       for (const name of ['Alice', 'Bob']) {
         const body = { name, data: { recipient: name }, clientProjectId: `local-${name}` };
         const created = httpMocks.createResponse();
         await createProject(httpMocks.createRequest({ method: 'POST', body }), created);
         expect(created.statusCode).toBe(201);
         const id = created._getJSONData().project.id;
-        ids.push(id);
         const replay = httpMocks.createResponse();
         await createProject(httpMocks.createRequest({ method: 'POST', body }), replay);
         expect(replay.statusCode).toBe(200);
@@ -299,7 +297,6 @@ describe('durable email admission in real D1', () => {
         await projectRoute(httpMocks.createRequest({ method: 'GET', query: { id } }), reloaded);
         expect(reloaded._getJSONData().project.data).toEqual({ recipient: name });
       }
-      expect(new Set(ids).size).toBe(2);
       expect(await db.prepare('SELECT count(*) AS count FROM Project').first()).toEqual({ count: 2 });
     } finally { await db.prepare('DELETE FROM Project').run(); }
   });

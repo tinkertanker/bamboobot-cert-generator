@@ -108,7 +108,7 @@ describe('calculateShrinkToFitFontSize', () => {
     withMockedMeasurement(({ calculateShrinkToFitFontSize }, measureText) => {
       measureText.mockImplementation(() => { throw new Error('measurement must not run'); });
       for (const size of [Infinity, 1e308, '1e308']) {
-        expect(() => calculateShrinkToFitFontSize('Name', -10, size as number)).toThrow('Invalid text layout');
+        expect(() => calculateShrinkToFitFontSize('Name', 100, size as number)).toThrow('Invalid text layout');
       }
     });
   });

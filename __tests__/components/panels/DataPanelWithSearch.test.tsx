@@ -43,7 +43,6 @@ describe("DataPanelWithSearch filtering", () => {
 
     const search = screen.getByRole("combobox", { name: "Search entries" });
     fireEvent.change(search, { target: { value: "carol" } });
-    expect(search).toHaveValue("carol");
     act(() => {
       jest.advanceTimersByTime(400);
     });

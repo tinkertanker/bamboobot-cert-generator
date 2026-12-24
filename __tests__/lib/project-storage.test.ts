@@ -445,7 +445,6 @@ describe('ProjectStorage', () => {
         + '"columns":[],"tableData":[],'
         + '"certificateImage":{"url":"/x.jpg","filename":"x.pdf","uploadedAt":"x","isCloudStorage":false},'
         + '"__proto__":{"polluted":true}}';
-      expect(hostile).toContain('"__proto__"');
       localStorage.setItem('bamboobot_project_v1_evil', hostile);
 
       await ProjectStorage.updateProject('evil', { name: 'Renamed' });
@@ -466,7 +465,6 @@ describe('ProjectStorage', () => {
       const exportResult = await ProjectStorage.exportProject(saveResult.id!, false);
       expect(exportResult.success).toBe(true);
       expect(exportResult.filename).toBe('______etc_passwd_project.json');
-      expect(exportResult.filename).not.toMatch(/[/\\.]{2}/);
     });
 
     it('fails gracefully when importing a project without a certificate image', async () => {

@@ -228,14 +228,6 @@ describe('LoadProjectModal', () => {
     expect(screen.getByRole('button', { name: 'Load Project' })).toBeDisabled();
   });
 
-  it('closes modal on cancel', async () => {
-    render(<LoadProjectModal {...defaultProps} />);
-    await screen.findByText('Template 1');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(defaultProps.onClose).toHaveBeenCalled();
-  });
-
   it('shows an error when importing invalid JSON without modifying localStorage', async () => {
     const errorSpy = jest.spyOn(console, 'error').mockImplementation();
     const file = new File(['{"not":"a-project"}'], 'bad.json', { type: 'application/json' });

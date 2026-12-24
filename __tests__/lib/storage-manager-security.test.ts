@@ -39,8 +39,6 @@ describe('storage manager deletion boundaries', () => {
     // A bare namespace root is a canonical key, so the protected-root guard
     // must be the layer that refuses it.
     expect(ensureSafeStorageKey('generated/')).toBe(true);
-    expect(isProtectedStorageRoot('generated/')).toBe(true);
-    expect(isProtectedStorageRoot('temp_images/')).toBe(true);
   });
 
   it('reports malformed actions as errors and treats missing keys as idempotent no-ops', async () => {

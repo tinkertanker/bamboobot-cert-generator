@@ -24,7 +24,7 @@ npm run build:cloudflare   # enables Workers + server project persistence; stagi
 npx wrangler deploy --dry-run --outdir /tmp/bamboobot-worker  # local packaging only, not deployment
 ```
 
-CI runs the Node application build (including the PDF worker), `npm test`, `npm run lint`, the Cloudflare build and a Wrangler dry run on Node 22. Both Node and Workers builds are required; their runtime/persistence settings differ. CI does not deploy. A separate, non-required workflow (`.github/workflows/e2e.yml`) runs `npm run test:e2e:app`; the legacy root `e2e/*.spec.ts` specs remain outside CI until retired.
+CI runs the Node application build (including the PDF worker), `npm test`, `npm run lint`, the Cloudflare build and a Wrangler dry run on Node 22, as three parallel jobs that the required `test (22.x)` check gates. Both Node and Workers builds are required; their runtime/persistence settings differ. CI does not deploy. A separate, non-required workflow (`.github/workflows/e2e.yml`) runs `npm run test:e2e:app`; the legacy root `e2e/*.spec.ts` specs remain outside CI until retired.
 
 ## How it works, and what is easy to get wrong
 

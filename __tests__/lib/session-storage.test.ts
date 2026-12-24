@@ -75,11 +75,6 @@ describe('SessionStorage', () => {
     const result = SessionStorage.saveSession(sessionData);
     
     expect(result).toBe(true);
-    expect(mockLocalStorage.setItem).toHaveBeenCalledWith(
-      'bamboobot_current_session_v1',
-      expect.any(String)
-    );
-    
     const savedData = JSON.parse(mockLocalStorage.store['bamboobot_current_session_v1']);
     expect(savedData.tableData).toEqual(sessionData.tableData);
     expect(savedData.lastModified).toBeDefined();

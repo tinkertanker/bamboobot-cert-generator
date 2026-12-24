@@ -11,12 +11,12 @@ npm test -- --coverage
 npm run build                                  # Node application and PDF worker
 ```
 
-CI runs lint, generates Prisma and builds the PDF worker before the full Jest
-suite, so artifact tests inspect a fresh bundle without waiting for Next.js.
-The Node build, Cloudflare build and Wrangler packaging check then run; both
-build paths remain required and sequential because they share `.next`.
-The PDF worker's local webpack cache avoids repeating compilation in those
-builds; parser patch inputs invalidate it. See [CI measurements](../docs/CI_PERFORMANCE.md).
+CI runs three parallel jobs: lint and Jest (after generating Prisma and
+building the PDF worker, so artifact tests inspect a fresh bundle), the Node
+build, and the Cloudflare build with Wrangler packaging. The required check
+`test (22.x)` waits for all three and fails unless each succeeded. The PDF
+worker's webpack cache still avoids repeated compilation locally; parser patch
+inputs invalidate it. See [CI measurements](../docs/CI_PERFORMANCE.md).
 
 ## Layout
 

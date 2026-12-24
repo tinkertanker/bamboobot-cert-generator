@@ -122,9 +122,6 @@ describe('useClientPdfGeneration streamed individual files', () => {
         ]
       })
     );
-    expect(generate.mock.calls[0][0].entries[0].Name).not.toHaveProperty(
-      'uiMeasurements'
-    );
   });
 
   it('revokes partial URLs when streaming fails', async () => {

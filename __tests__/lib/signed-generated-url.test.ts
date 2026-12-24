@@ -119,7 +119,7 @@ describe('signed generated file URLs', () => {
     // An attacker who could pick any expiry must not exceed the 90-day cap.
     const farFuture = String(Math.floor(1_000_000 / 1000) + 91 * 24 * 60 * 60);
     expect(() => verifySignedGeneratedFileUrl('session/certificate.pdf', farFuture, 'x', 1_000_000))
-      .toThrow(SignedFileUrlError);
+      .toThrow('File URL expiry is invalid');
   });
 
   it('rejects empty, truncated, and length-mismatched signatures without throwing TypeError', () => {
