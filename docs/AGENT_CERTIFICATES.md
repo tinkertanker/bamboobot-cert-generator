@@ -211,6 +211,7 @@ links. The standalone manifest includes ordered `files` entries (`rowId`,
 | `POST /api/agent/jobs/{id}` with `action: retry` | `certificates:write` | Retry an eligible failed, compatible job within its attempt budget |
 | `DELETE /api/agent/jobs/{id}` | `certificates:write` | Irreversibly expire a job and revoke access |
 | `GET`, `POST`, `DELETE /api/agent/keys` | Owner browser session only | List, create, revoke keys (`DELETE` takes `?id=…`) |
+| `GET /api/agent/stats` | `certificates:read` | Last-30-day funnel counts for the owner (global for super admins) |
 
 Owner sessions can also access job routes. Session mutations require JSON and
 the exact trusted app Origin. Key creation accepts `label` and `scopes` (one or
@@ -286,6 +287,17 @@ approval, not seven days after completion. Expiry or DELETE immediately blocks
 access; physical object cleanup is asynchronous and requires the scheduler to
 keep running. Revoke a key to remove its future access, and delete a job separately
 if you also need its retained data removed. Do not promise instant physical erasure.
+
+Bamboobot records coarse job-funnel analytics so owners can see whether agents'
+drafts are approved, completed and collected. Each event stores only a kind
+(`draft_created`, `draft_replayed`, `draft_rejected`, `sample_ready`, `approved`,
+`completed`, `failed`, `expired`, `artifact_served`), a short reason or artifact
+category, the acting key when a key (not the owner's browser) made the call, and a
+timestamp. No recipient data, prompts, tokens, messages, stack traces or artifact
+URLs are logged, and events never break a tool call, approval or worker slice.
+Events are kept for 90 days (the existing cleanup sweeps delete older rows) and
+are shown as a last-30-days readout on the Agent access page, with global
+numbers for super admins via `GET /api/agent/stats`.
 
 ## Shared guarantees and Node-specific operation
 

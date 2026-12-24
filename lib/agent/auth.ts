@@ -13,9 +13,12 @@ export type AgentScope = typeof SCOPES[number];
 export const DEFAULT_KEY_LIFETIME_DAYS = 30;
 export const MAX_KEY_LIFETIME_DAYS = 3650;
 
-export async function principal(req: NextApiRequest, res: NextApiResponse, scope: AgentScope, sessionOnly = false): Promise<string> {
+export interface Principal { ownerId: string; keyId: string | null }
+
+export async function principal(req: NextApiRequest, res: NextApiResponse, scope: AgentScope, sessionOnly = false): Promise<Principal> {
   if (process.env.AGENT_CERTIFICATES_ENABLED !== 'true') throw new AgentError('Agent certificates are disabled', 404);
   let ownerId: string;
+  let keyId: string | null = null;
   if (req.headers.authorization) {
     if (sessionOnly) throw new AgentError('Owner browser approval is required; API keys cannot approve samples or manage keys', 403);
     const token = req.headers.authorization.match(/^Bearer (bb_[A-Za-z0-9_-]{43})$/)?.[1];
@@ -23,6 +26,7 @@ export async function principal(req: NextApiRequest, res: NextApiResponse, scope
     if (!key || key.revokedAt || key.expiresAt <= new Date()) throw new AgentError('Invalid or expired API key', 401);
     if (!(key.scopes as string[]).includes(scope)) throw new AgentError('API key lacks the required scope', 403);
     ownerId = key.ownerId;
+    keyId = key.id;
     await prisma.agentKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } });
   } else {
     const session = await getServerSession(req, res, authOptions);
@@ -40,7 +44,7 @@ export async function principal(req: NextApiRequest, res: NextApiResponse, scope
   }
   if (!await prisma.user.findUnique({ where: { id: ownerId }, select: { id: true } })) throw new AgentError('Account not found', 401);
   if (!(await enforceRateLimit(req, res, { userId: ownerId, route: `agent:${req.method}`, category: req.method === 'GET' ? 'api' : 'generate' })).allowed) throw new AgentError('Too many requests', 429);
-  return ownerId;
+  return { ownerId, keyId };
 }
 
 export async function createKey(ownerId: string, label: unknown, scopes: unknown, expiresInDays: unknown) {

@@ -13,6 +13,7 @@ import { resetDailyUsageIfNeeded } from '@/lib/server/tiers';
 import { AgentError, validateAgentInput, type AgentInput } from './input';
 import { digest, makeTemplate, rendererVersion, renderRow } from './render';
 import { logAgentError } from './log';
+import { recordAgentEvent, rejectionCategory, AGENT_EVENT_RETENTION_DAYS } from './analytics';
 import { isWorkers } from '@/lib/server/cloudflare';
 import * as workerJobs from './worker-jobs';
 
@@ -68,12 +69,26 @@ export function describeJob(job: CertificateJob) {
   };
 }
 
-export async function createDraft(ownerId: string, value: unknown, idempotencyKey: string) {
-  if (isWorkers) return workerJobs.createWorkerDraft(ownerId, value, idempotencyKey);
-  if (preparing) throw new AgentError('Another draft is being prepared; retry shortly', 429);
-  preparing = true;
-  try { return await prepareDraft(ownerId, value, idempotencyKey); }
-  finally { preparing = false; }
+export async function createDraft(ownerId: string, value: unknown, idempotencyKey: string, keyId: string | null = null) {
+  try {
+    if (isWorkers) {
+      const result = await workerJobs.createWorkerDraft(ownerId, value, idempotencyKey);
+      await recordAgentEvent(ownerId, result.created ? 'draft_created' : 'draft_replayed', { jobId: result.job.id, keyId });
+      return result;
+    }
+    if (preparing) throw new AgentError('Another draft is being prepared; retry shortly', 429);
+    preparing = true;
+    let result: Awaited<ReturnType<typeof prepareDraft>>;
+    try { result = await prepareDraft(ownerId, value, idempotencyKey); }
+    finally { preparing = false; }
+    await recordAgentEvent(ownerId, result.created ? 'draft_created' : 'draft_replayed', { jobId: result.job.id, keyId });
+    // Node renders the sample inline, so creation and sample readiness coincide.
+    if (result.created) await recordAgentEvent(ownerId, 'sample_ready', { jobId: result.job.id, keyId });
+    return result;
+  } catch (e) {
+    if (e instanceof AgentError) await recordAgentEvent(ownerId, 'draft_rejected', { keyId, category: rejectionCategory(e.status) });
+    throw e;
+  }
 }
 
 async function prepareDraft(ownerId: string, value: unknown, idempotencyKey: string) {
@@ -167,7 +182,10 @@ export async function approveJob(ownerId: string, id: string, inputHash: unknown
     const charged = await tx.user.updateMany({ where: { id: ownerId, ...(limit === null ? {} : { dailyPdfCount: { lt: limit } }) }, data: { dailyPdfCount: { increment: 1 }, lifetimePdfCount: { increment: 1 } } });
     if (!charged.count) throw new AgentError('Daily PDF batch quota reached', 403);
   });
-  return ownedJob(ownerId, id);
+  const approved = await ownedJob(ownerId, id);
+  // Only the real awaiting_approval -> queued transition is an approval event.
+  if (job.status === 'awaiting_approval' && approved.status === 'queued') await recordAgentEvent(ownerId, 'approved', { jobId: id });
+  return approved;
 }
 
 export async function retryJob(ownerId: string, id: string) {
@@ -181,16 +199,20 @@ export async function retryJob(ownerId: string, id: string) {
 
 export async function expireJob(ownerId: string, id: string) {
   if (isWorkers) return workerJobs.expireWorkerJob(ownerId, id);
-  await ownedJob(ownerId, id);
+  const job = await ownedJob(ownerId, id);
   await prisma.certificateJob.update({ where: { id }, data: { status: 'expired', input: {}, manifest: {}, attemptToken: null, expiresAt: new Date(), storageBytes: 0 } });
   await fs.rm(jobDir(id), { recursive: true, force: true });
+  await recordAgentEvent(ownerId, 'expired', { jobId: id, category: job.status });
 }
 
 export async function cleanupJobs() {
-  const expired = await prisma.certificateJob.findMany({ where: { expiresAt: { lte: new Date() }, status: { not: 'expired' } }, select: { id: true } });
-  for (const { id } of expired) {
+  const expired = await prisma.certificateJob.findMany({ where: { expiresAt: { lte: new Date() }, status: { not: 'expired' } }, select: { id: true, ownerId: true, status: true } });
+  for (const { id, ownerId, status } of expired) {
     const removed = await prisma.certificateJob.updateMany({ where: { id, expiresAt: { lte: new Date() }, status: { not: 'expired' } }, data: { status: 'expired', input: {}, manifest: {}, attemptToken: null, storageBytes: 0 } });
-    if (removed.count) await fs.rm(jobDir(id), { recursive: true, force: true });
+    if (removed.count) {
+      await fs.rm(jobDir(id), { recursive: true, force: true });
+      await recordAgentEvent(ownerId, 'expired', { jobId: id, category: status });
+    }
   }
   // Remove abandoned draft/attempt directories only after their lease window.
   const root = path.join(getGeneratedDir(), 'agent_jobs');
@@ -210,6 +232,7 @@ export async function cleanupJobs() {
       if (Date.now() - (await fs.stat(attemptDir)).mtimeMs > LEASE_MS) await fs.rm(attemptDir, { recursive: true, force: true });
     }
   }
+  await prisma.agentJobEvent.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - AGENT_EVENT_RETENTION_DAYS * DAY) } } });
 }
 
 async function makeZip(dir: string, files: Artifact[], manifest: Omit<Manifest, 'zip'>) {
@@ -240,7 +263,8 @@ export async function runOneJob(): Promise<boolean> {
   if (!candidate) return false;
   const eligible = { id: candidate.id, status: candidate.status, attemptToken: candidate.attemptToken, attempts: candidate.attempts, expiresAt: { gt: now }, ...(candidate.status === 'running' ? { leaseUntil: { lte: now } } : { OR: [{ retryAt: null }, { retryAt: { lte: now } }] }) };
   if (candidate.attempts >= 3) {
-    await prisma.certificateJob.updateMany({ where: eligible, data: { status: 'failed', error: 'Worker stopped repeatedly; retry budget exhausted', attemptToken: null } });
+    const exhausted = await prisma.certificateJob.updateMany({ where: eligible, data: { status: 'failed', error: 'Worker stopped repeatedly; retry budget exhausted', attemptToken: null } });
+    if (exhausted.count) await recordAgentEvent(candidate.ownerId, 'failed', { jobId: candidate.id, category: 'budget' });
     return true;
   }
   const token = crypto.randomUUID();
@@ -286,14 +310,16 @@ export async function runOneJob(): Promise<boolean> {
     await fence(files.length);
     if (candidate.rendererVersion !== await rendererVersion()) throw new AgentError('Renderer changed during generation; new approval required');
     const inputBytes = templateBytes.length + (await fs.stat(path.join(jobDir(candidate.id), 'sample.pdf'))).size + input.samples.reduce((sum, i) => sum + files[i].size, 0);
-    await prisma.certificateJob.updateMany({ where: { id: candidate.id, status: 'running', attemptToken: token }, data: { status: 'completed', manifest: json(manifest), storageBytes: totalBytes + zipSize + inputBytes, leaseUntil: null, attemptToken: null } });
+    const completed = await prisma.certificateJob.updateMany({ where: { id: candidate.id, status: 'running', attemptToken: token }, data: { status: 'completed', manifest: json(manifest), storageBytes: totalBytes + zipSize + inputBytes, leaseUntil: null, attemptToken: null } });
+    if (completed.count) await recordAgentEvent(candidate.ownerId, 'completed', { jobId: candidate.id });
   } catch (e) {
     const terminal = e instanceof AgentError || candidate.attempts + 1 >= 3;
     if (!(e instanceof AgentError)) logAgentError('Agent batch attempt failed', e);
     // Retain output if the final DB operation succeeded but its response failed.
     const current = await prisma.certificateJob.findUnique({ where: { id: candidate.id } });
     if ((current?.manifest as unknown as Manifest | null)?.attempt !== attempt) {
-      await prisma.certificateJob.updateMany({ where: { id: candidate.id, status: 'running', attemptToken: token }, data: { status: terminal ? 'failed' : 'queued', error: e instanceof AgentError ? e.message : 'Storage or rendering failed; retrying within the attempt budget', retryAt: new Date(Date.now() + 5000), leaseUntil: null, attemptToken: null } });
+      const failed = await prisma.certificateJob.updateMany({ where: { id: candidate.id, status: 'running', attemptToken: token }, data: { status: terminal ? 'failed' : 'queued', error: e instanceof AgentError ? e.message : 'Storage or rendering failed; retrying within the attempt budget', retryAt: new Date(Date.now() + 5000), leaseUntil: null, attemptToken: null } });
+      if (terminal && failed.count) await recordAgentEvent(candidate.ownerId, 'failed', { jobId: candidate.id, category: e instanceof AgentError ? 'render' : 'storage' });
       await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
   }

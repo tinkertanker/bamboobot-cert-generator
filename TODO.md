@@ -18,6 +18,7 @@ are implemented. The items below are still open.
   - [x] Enforce PDF parser decoded-stream/object/work budgets and browser termination deadlines, with adversarial contracts (rows 12, 15; see `docs/CSV7_FINDINGS.md` for scope)
   - [x] Durable pre-upload R2 staging reservations and reconciliation for ambiguous D1 outcomes (row 19; rollout and legacy drain still require separate approval)
 - [x] Approval-gated agent API with scoped keys, unattended jobs and individual/ZIP downloads (see docs/AGENT_CERTIFICATES.md)
+- [x] Agent job-funnel analytics: coarse event kinds with key attribution, 90-day retention, owner/super-admin stats readout (docs/AGENT_CERTIFICATES.md)
 - [x] Agent batch discovery on the landing page, README and Agent access onboarding, with API examples and privacy/retention guidance
 - [ ] Complete post-launch verification of the [Cloudflare migration](docs/CLOUDFLARE_PRODUCTION.md)
   - [x] Local OpenNext/D1/private R2 target, recovery export and hash-verified R2 backup

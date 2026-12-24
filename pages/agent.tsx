@@ -36,6 +36,14 @@ interface AgentJob {
   sampleRowIds?: string[];
 }
 
+interface AgentStats {
+  scope: 'owner' | 'global';
+  days: number;
+  counts: Partial<Record<string, number>>;
+  collected: number;
+  avgApproveMinutes: number | null;
+}
+
 const button = 'rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-[var(--agent-primary)] transition-colors hover:bg-[var(--agent-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--agent-accent)] disabled:opacity-50 disabled:cursor-not-allowed';
 const link = 'text-sm text-[var(--agent-accent)] underline underline-offset-2 hover:text-[var(--agent-primary)]';
 const pendingBadge = 'rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-medium text-amber-800';
@@ -65,6 +73,7 @@ export default function AgentPage() {
   const [keys, setKeys] = useState<AgentKey[]>([]);
   const [jobs, setJobs] = useState<AgentJob[]>([]);
   const [job, setJob] = useState<AgentJob | null>(null);
+  const [stats, setStats] = useState<AgentStats | null>(null);
   const [label, setLabel] = useState('');
   const [lifetime, setLifetime] = useState('30');
   const [token, setToken] = useState('');
@@ -83,6 +92,7 @@ export default function AgentPage() {
     setKeys([]);
     setJobs([]);
     setJob(null);
+    setStats(null);
   }, [account]);
 
   useEffect(() => { setCopyStatus('idle'); }, [token]);
@@ -98,6 +108,16 @@ export default function AgentPage() {
       .finally(() => { if (!cancelled) setKeysLoading(false); });
     return () => { cancelled = true; };
   }, [account, keysVersion]);
+
+  useEffect(() => {
+    if (!account) return;
+    let cancelled = false;
+    // Funnel stats are informational; leave the row hidden if they fail to load.
+    request<AgentStats>('/api/agent/stats')
+      .then(data => { if (!cancelled) setStats(data); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [account]);
 
   useEffect(() => {
     if (!account || !router.isReady) return;
@@ -244,6 +264,7 @@ export default function AgentPage() {
         <section aria-labelledby="jobs-heading" className="rounded-lg border p-5 space-y-4 shadow-sm" style={cardStyle}>
           <div className="flex items-center justify-between gap-3"><h2 id="jobs-heading" className="text-lg font-semibold" style={{ color: COLORS.primary }}>Certificate jobs</h2><button type="button" className={button} disabled={jobsLoading || !!busy} onClick={() => setJobsVersion(value => value + 1)}>Refresh jobs</button></div>
           <p className="text-sm text-gray-600">Preparing, queued and running jobs refresh every 3 seconds. Preparation and approved jobs continue without this browser; the agent can collect files once the whole batch is complete.</p>
+          {stats && <p className="text-sm text-gray-600">Last {stats.days} days{stats.scope === 'global' ? ' (all owners)' : ''}: drafts {stats.counts.draft_created ?? 0} · approved {stats.counts.approved ?? 0} · completed {stats.counts.completed ?? 0} · collected {stats.collected} · average approval {stats.avgApproveMinutes === null ? '—' : `${stats.avgApproveMinutes} min`}.</p>}
           {jobError && <p role="alert" className="text-sm text-red-700">{jobError}</p>}
           {actionError?.jobId === jobId && job?.id !== jobId && <p role="alert" className="text-sm text-red-700">{actionError.message}</p>}
           {jobsLoading && <p role="status" className="text-sm text-gray-500">Loading jobs…</p>}

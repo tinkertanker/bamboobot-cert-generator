@@ -24,6 +24,7 @@ describe('AgentPage', () => {
       json: async () => options?.method === 'POST'
         ? { token: 'secret-once', key: { id: 'key-1' } }
         : String(url).endsWith('/keys') ? { keys: [] }
+          : String(url).endsWith('/stats') ? { scope: 'owner', days: 30, counts: { draft_created: 2, approved: 1, completed: 1, expired: 1 }, collected: 1, avgApproveMinutes: 12 }
           : String(url).endsWith('/jobs') ? { jobs: [job] } : { job },
     })) as jest.Mock;
   });
@@ -40,6 +41,7 @@ describe('AgentPage', () => {
     render(<AgentPage />);
     const approve = await screen.findByRole('button', { name: /approve sample and generate/i });
     expect(screen.getByTitle('Sample certificate PDF')).toHaveAttribute('src', job.sampleUrl);
+    expect(await screen.findByText(/Last 30 days: drafts 2 · approved 1 · completed 1 · collected 1/)).toBeInTheDocument();
     expect(screen.getByText('immutable-hash')).toBeInTheDocument();
     expect(screen.getByText('Name')).toBeInTheDocument();
     expect(screen.getByText('Email')).toBeInTheDocument();
@@ -146,6 +148,7 @@ describe('AgentPage', () => {
           files: [{ filename: 'Alice.pdf', url: '/api/alice', sha256: 'file-hash', size: 100 }],
         };
         return { ok: true, json: async () => String(url).endsWith('/keys') ? { keys: [] }
+          : String(url).endsWith('/stats') ? { scope: 'owner', days: 30, counts: { draft_created: 2, approved: 1 }, collected: 1, avgApproveMinutes: 12 }
           : String(url).endsWith('/jobs') ? { jobs: [current] } : { job: current } };
       });
       const view = render(<AgentPage />);
@@ -171,6 +174,7 @@ describe('AgentPage', () => {
     (fetch as jest.Mock).mockImplementation(async url => {
       const current = { ...job, status: 'running', inputUrl: undefined };
       return { ok: true, json: async () => String(url).endsWith('/keys') ? { keys: [] }
+        : String(url).endsWith('/stats') ? { scope: 'owner', days: 30, counts: { draft_created: 2, approved: 1 }, collected: 1, avgApproveMinutes: 12 }
         : String(url).endsWith('/jobs') ? { jobs: [current] } : { job: current } };
     });
     render(<AgentPage />);

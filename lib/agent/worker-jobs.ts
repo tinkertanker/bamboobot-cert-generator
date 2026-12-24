@@ -9,6 +9,7 @@ import { digest, makeTemplate, rendererVersion, renderRow } from './render';
 import type { Artifact, Manifest, Snapshot } from './jobs';
 import { writeWorkerZip } from './worker-zip';
 import { logAgentError } from './log';
+import { recordAgentEvent, AGENT_EVENT_RETENTION_DAYS } from './analytics';
 
 const DAY = 86400000;
 const MAX_BYTES = 250 * 1024 * 1024;
@@ -100,9 +101,10 @@ export async function approveWorkerJob(ownerId: string, id: string, inputHash: u
   try {
     // The approval trigger charges quota in this same conditional statement.
     // Zero changed rows never runs the trigger, so replay cannot charge twice.
-    await cloudflare().env.DB.prepare(`UPDATE CertificateJob SET status='queued',approvedAt=?,expiresAt=?
+    const approved = await cloudflare().env.DB.prepare(`UPDATE CertificateJob SET status='queued',approvedAt=?,expiresAt=?
       WHERE id=? AND ownerId=? AND status='awaiting_approval' AND inputHash=? AND julianday(expiresAt)>julianday(?)`)
       .bind(iso(), iso(Date.now() + 7 * DAY), id, ownerId, inputHash, iso()).run();
+    if (approved.meta.changes) await recordAgentEvent(ownerId, 'approved', { jobId: id });
   } catch (error) {
     if (String(error).includes('AGENT_QUOTA')) throw new AgentError('Daily PDF batch quota reached', 403);
     throw error;
@@ -122,9 +124,10 @@ export async function retryWorkerJob(ownerId: string, id: string) {
 }
 
 export async function expireWorkerJob(ownerId: string, id: string) {
-  await owned(ownerId, id);
-  await cloudflare().env.DB.prepare(`UPDATE CertificateJob SET status='expired',input='{}',checkpoint='{}',manifest=NULL,
+  const job = await owned(ownerId, id);
+  const expired = await cloudflare().env.DB.prepare(`UPDATE CertificateJob SET status='expired',input='{}',checkpoint='{}',manifest=NULL,
     attemptToken=NULL,storageBytes=0,expiresAt=? WHERE id=? AND ownerId=?`).bind(iso(), id, ownerId).run();
+  if (expired.meta.changes) await recordAgentEvent(ownerId, 'expired', { jobId: id, category: job.status });
   // Physical deletion is bounded and retryable in cron; access is revoked now.
 }
 
@@ -134,12 +137,14 @@ export async function processWorkerCertificateJobs(budgetMs = 20_000) {
   const { DB: db, FILES: files } = cloudflare().env;
   const token = randomUUID();
   const now = iso();
-  await db.prepare(`UPDATE CertificateJob SET status='failed',
+  const exhausted = await db.prepare(`UPDATE CertificateJob SET status='failed',
     attempts=attempts+CASE WHEN attemptToken IS NOT NULL THEN 1 ELSE 0 END,
     attemptToken=NULL,error='Retry budget exhausted',
     storageBytes=coalesce(json_extract(checkpoint,'$.bytes'),0)+coalesce(json_extract(checkpoint,'$.auxiliaryBytes'),0)
     WHERE status IN ('preparing','queued','running') AND attempts+CASE WHEN attemptToken IS NOT NULL THEN 1 ELSE 0 END>=3
-      AND (leaseUntil IS NULL OR julianday(leaseUntil)<=julianday(?))`).bind(now).run();
+      AND (leaseUntil IS NULL OR julianday(leaseUntil)<=julianday(?)) RETURNING id,ownerId`)
+    .bind(now).all<{ id: string; ownerId: string }>();
+  for (const row of exhausted.results) await recordAgentEvent(row.ownerId, 'failed', { jobId: row.id, category: 'budget' });
   const claimed = await db.prepare(`UPDATE CertificateJob SET attemptToken=?,leaseUntil=?,
     attempts=attempts+CASE WHEN attemptToken IS NOT NULL THEN 1 ELSE 0 END,
     status=CASE WHEN status='queued' THEN 'running' ELSE status END
@@ -221,7 +226,8 @@ export async function processWorkerCertificateJobs(budgetMs = 20_000) {
       state.sampleKey = `${prefix}/sample.pdf`;
       await files.put(state.sampleKey, output);
       state.auxiliaryBytes += output.length;
-      await save('awaiting_approval', digest(output));
+      const ready = await save('awaiting_approval', digest(output));
+      if (ready.meta.changes) await recordAgentEvent(job.ownerId, 'sample_ready', { jobId: job.id });
       return;
     }
     if (!job.approvedAt || state.files.length !== job.total || !state.sampleKey) throw new AgentError('Approved immutable outputs are incomplete');
@@ -233,16 +239,18 @@ export async function processWorkerCertificateJobs(budgetMs = 20_000) {
     const manifest: Manifest = { ...partial, zip: { ...zip, objectKey: zipKey } };
     // No download path can observe partial/missing outputs. Expiry/DELETE and a
     // newer attempt fence this final publication even if R2 writes finished.
-    await db.prepare(`UPDATE CertificateJob SET status='completed',manifest=?,progress=total,storageBytes=?,attemptToken=NULL,leaseUntil=NULL
+    const published = await db.prepare(`UPDATE CertificateJob SET status='completed',manifest=?,progress=total,storageBytes=?,attemptToken=NULL,leaseUntil=NULL
       WHERE ${fence}`).bind(JSON.stringify(manifest), state.bytes + zip.size + state.auxiliaryBytes, job.id, token, iso()).run();
+    if (published.meta.changes) await recordAgentEvent(job.ownerId, 'completed', { jobId: job.id });
   } catch (error) {
     logAgentError('Agent Worker slice failed', error);
     const terminal = error instanceof AgentError || job.attempts + 1 >= 3;
-    await db.prepare(`UPDATE CertificateJob SET status=?,error=?,attempts=attempts+1,attemptToken=NULL,leaseUntil=NULL,retryAt=?,storageBytes=?
+    const failed = await db.prepare(`UPDATE CertificateJob SET status=?,error=?,attempts=attempts+1,attemptToken=NULL,leaseUntil=NULL,retryAt=?,storageBytes=?
       WHERE ${fence}`).bind(terminal ? 'failed' : job.approvedAt ? 'queued' : 'preparing', error instanceof AgentError ? error.message
       : terminal ? 'Storage or rendering failed; retry budget exhausted' : 'Storage or rendering failed; retry scheduled',
       iso(Date.now() + 60_000), terminal && typeof state.auxiliaryBytes === 'number'
         ? state.bytes + state.auxiliaryBytes : job.storageBytes, job.id, token, iso()).run();
+    if (terminal && failed.meta.changes) await recordAgentEvent(job.ownerId, 'failed', { jobId: job.id, category: error instanceof AgentError ? 'render' : 'storage' });
   }
 }
 
@@ -250,8 +258,13 @@ export async function processWorkerCertificateJobs(budgetMs = 20_000) {
 export async function cleanupWorkerCertificateJobs() {
   if (process.env.AGENT_CERTIFICATES_ENABLED !== 'true') return;
   const { DB: db, FILES: files } = cloudflare().env;
+  // Selected before the atomic bulk expiry so each event keeps the prior status.
+  // A row racing the sweep between SELECT and UPDATE is a harmless extra event.
+  const stale = await db.prepare(`SELECT id,ownerId,status FROM CertificateJob
+    WHERE status!='expired' AND julianday(expiresAt)<=julianday(?)`).bind(iso()).all<{ id: string; ownerId: string; status: string }>();
   await db.prepare(`UPDATE CertificateJob SET status='expired',input='{}',checkpoint='{}',manifest=NULL,
     attemptToken=NULL,storageBytes=0 WHERE status!='expired' AND julianday(expiresAt)<=julianday(?)`).bind(iso()).run();
+  for (const row of stale.results) await recordAgentEvent(row.ownerId, 'expired', { jobId: row.id, category: row.status });
   const cursor = await db.prepare('SELECT cursor FROM MaintenanceCursor WHERE id=?').bind('agent-expiry').first<{ cursor: string | null }>();
   const page = await files.list({ prefix: 'agent/', cursor: cursor?.cursor || undefined, limit: 50 });
   for (const object of page.objects) {
@@ -270,4 +283,6 @@ export async function cleanupWorkerCertificateJobs() {
   }
   await db.prepare(`INSERT INTO MaintenanceCursor(id,cursor) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET cursor=excluded.cursor`)
     .bind('agent-expiry', page.truncated ? page.cursor : null).run();
+  await db.prepare(`DELETE FROM AgentJobEvent WHERE julianday(createdAt)<=julianday(?)`)
+    .bind(iso(Date.now() - AGENT_EVENT_RETENTION_DAYS * DAY)).run();
 }

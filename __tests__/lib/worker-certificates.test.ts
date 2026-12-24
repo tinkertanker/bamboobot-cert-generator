@@ -34,7 +34,7 @@ describe('certificate contract with real D1 and R2', () => {
       fetch: async (request: Request) => new Response(new URL(request.url).pathname === '/agent-renderer-version.json'
         ? JSON.stringify('a'.repeat(64)) : readFileSync(`public${new URL(request.url).pathname}`)),
     } } };
-    for (const file of ['0001_initial.sql', '0005_maintenance.sql', '0006_agent_certificates.sql']) {
+    for (const file of ['0001_initial.sql', '0005_maintenance.sql', '0006_agent_certificates.sql', '0008_agent_job_events.sql']) {
       let statement = '';
       for (const line of readFileSync(`prisma/d1-migrations/${file}`, 'utf8').split('\n')) {
         if (!line.trim() || line.trim().startsWith('--')) continue;
@@ -49,6 +49,7 @@ describe('certificate contract with real D1 and R2', () => {
   afterAll(async () => { await prisma.$disconnect(); await mf?.dispose(); });
   beforeEach(async () => {
     await db.prepare('DELETE FROM CertificateJob').run();
+    await db.prepare('DELETE FROM AgentJobEvent').run();
     await db.prepare('UPDATE User SET dailyPdfCount=0,lifetimePdfCount=0').run();
   });
   const job = (id: string) => prisma.certificateJob.findUniqueOrThrow({ where: { id } });
@@ -138,6 +139,21 @@ describe('certificate contract with real D1 and R2', () => {
     expect(exhausted.attempts).toBe(3);
     expect(exhausted.progress).toBe(0);
     expect(exhausted.manifest).toBeNull();
+    expect(await db.prepare('SELECT kind,category FROM AgentJobEvent WHERE jobId=?').bind(draft.id).first()).toEqual({ kind: 'failed', category: 'budget' });
+  });
+
+  it('records cron funnel events exactly once per transition without key attribution', async () => {
+    const { job: draft } = await createWorkerDraft('owner', payload(), 'funnel-events');
+    await prepare(draft.id);
+    await approveWorkerJob('owner', draft.id, draft.inputHash);
+    await approveWorkerJob('owner', draft.id, draft.inputHash); // Approval replay must not re-record.
+    await processWorkerCertificateJobs();
+    await expireWorkerJob('owner', draft.id);
+    const rows = ((await db.prepare('SELECT kind,category,keyId,jobId FROM AgentJobEvent ORDER BY createdAt').all()).results as Array<{ kind: string; category: string | null; keyId: string | null; jobId: string | null }>);
+    const counts = rows.reduce((acc, row) => ({ ...acc, [row.kind]: (acc[row.kind] ?? 0) + 1 }), {} as Record<string, number>);
+    expect(counts).toEqual({ sample_ready: 1, approved: 1, completed: 1, expired: 1 });
+    expect(rows.every(row => row.keyId === null && row.jobId === draft.id)).toBe(true);
+    expect(rows.find(row => row.kind === 'expired')?.category).toBe('completed');
   });
 
   it('releases unused reservations so tiny completed and exhausted jobs cannot block another owner', async () => {

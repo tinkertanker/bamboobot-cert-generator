@@ -11,6 +11,7 @@ import prisma from '@/lib/server/prisma';
 import keys from '@/pages/api/agent/keys';
 import jobs from '@/pages/api/agent/jobs/index';
 import detail from '@/pages/api/agent/jobs/[id]';
+import stats from '@/pages/api/agent/stats';
 import { cleanupJobs, jobDir, runOneJob } from '@/lib/agent/jobs';
 import { digest } from '@/lib/agent/render';
 
@@ -72,6 +73,7 @@ beforeAll(async () => {
     res.json = data => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(data)); return res; };
     if (url.pathname === '/keys') await keys(req, res);
     else if (url.pathname === '/jobs') await jobs(req, res);
+    else if (url.pathname === '/stats') await stats(req, res);
     else { req.query.id = url.pathname.slice(6); await detail(req, res); }
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -328,3 +330,48 @@ permissionFailureTest('processes approved jobs when an expired directory cannot 
     await cleanupJobs();
   }
 }, 20000);
+
+it('records the draft-to-collection funnel as analytics events', async () => {
+  const created = await call('/keys', 'POST', owner, { label: 'Funnel', scopes: ['certificates:read', 'certificates:write'] });
+  const token = { authorization: `Bearer ${created.data.token}` };
+  const draft = await call('/jobs', 'POST', { ...token, 'idempotency-key': 'funnel-a' }, payload(2));
+  expect(draft.status).toBe(201);
+  const job = draft.data.job;
+  const url = `/jobs/${job.id}`;
+  expect((await call('/jobs', 'POST', { ...token, 'idempotency-key': 'funnel-a' }, payload(2))).status).toBe(200);
+  const unsupported = payload(2);
+  unsupported.rows[0].fields.name = 'Ada 🚀';
+  expect((await call('/jobs', 'POST', { ...token, 'idempotency-key': 'funnel-bad' }, unsupported)).status).toBe(400);
+  expect((await call('/jobs', 'POST', { ...token, 'idempotency-key': 'funnel-a' }, payload(1))).status).toBe(409);
+  expect((await call(url, 'POST', owner, { action: 'approve', inputHash: job.inputHash })).status).toBe(200);
+  await runOneJob();
+  expect((await call(url, 'GET', token)).data.job.status).toBe('completed');
+  expect((await call(url + '?artifact=zip', 'GET', token)).status).toBe(200);
+  expect((await call(url + '?artifact=input', 'GET', token)).status).toBe(200);
+  expect((await call(url, 'DELETE', owner)).status).toBe(200);
+  const events = await prisma.agentJobEvent.findMany({ where: { OR: [{ jobId: job.id }, { keyId: created.data.key.id }] }, orderBy: { createdAt: 'asc' } });
+  const own = events.filter(event => event.jobId === job.id);
+  expect(own.slice(0, 2).map(event => event.kind).sort()).toEqual(['draft_created', 'sample_ready']);
+  expect(own.slice(2).map(event => event.kind)).toEqual(['draft_replayed', 'approved', 'completed', 'artifact_served', 'artifact_served', 'expired']);
+  expect(own.filter(event => event.keyId === created.data.key.id).map(event => event.kind).sort())
+    .toEqual(['artifact_served', 'artifact_served', 'draft_created', 'draft_replayed', 'sample_ready']);
+  expect(own.filter(event => event.kind === 'artifact_served').map(event => event.category).sort()).toEqual(['input', 'zip']);
+  expect(own.find(event => event.kind === 'expired')?.category).toBe('completed');
+  const rejected = events.filter(event => event.kind === 'draft_rejected');
+  expect(rejected.map(event => event.category).sort()).toEqual(['conflict', 'validation']);
+  expect(rejected.every(event => event.keyId === created.data.key.id && event.jobId === null)).toBe(true);
+  const summary = await call('/stats', 'GET', owner);
+  expect(summary.status).toBe(200);
+  expect(summary.data.scope).toBe('owner');
+  expect(summary.data.counts.draft_created).toBeGreaterThanOrEqual(1);
+  expect(summary.data.counts.draft_rejected).toBeGreaterThanOrEqual(2);
+  expect(summary.data.collected).toBeGreaterThanOrEqual(1);
+  expect(summary.data.avgApproveMinutes).not.toBeNull();
+  await prisma.user.update({ where: { id: 'other' }, data: { tier: 'super_admin' } });
+  try {
+    const global = await call('/stats', 'GET', { 'x-test-owner': 'other' });
+    expect(global.status).toBe(200);
+    expect(global.data.scope).toBe('global');
+    expect(global.data.counts.draft_created).toBe(summary.data.counts.draft_created);
+  } finally { await prisma.user.update({ where: { id: 'other' }, data: { tier: 'plus' } }); }
+}, 30000);

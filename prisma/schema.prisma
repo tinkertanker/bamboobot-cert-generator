@@ -35,6 +35,7 @@ model User {
   auditLogs     AuditLog[]
   agentKeys     AgentKey[]
   certificateJobs CertificateJob[]
+  agentJobEvents AgentJobEvent[]
 }
 
 model Account {
@@ -164,4 +165,19 @@ model CertificateJob {
   @@unique([ownerId, idempotencyKey])
   @@index([status, retryAt])
   @@index([ownerId])
+}
+
+// Funnel analytics for external-agent jobs: coarse event kinds only, never
+// recipient data, prompts, tokens or artifact URLs. Rows outlive their job.
+model AgentJobEvent {
+  id        String   @id @default(uuid())
+  ownerId   String
+  keyId     String?
+  jobId     String?
+  kind      String
+  category  String?
+  createdAt DateTime @default(now())
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  @@index([createdAt])
+  @@index([ownerId, createdAt])
 }

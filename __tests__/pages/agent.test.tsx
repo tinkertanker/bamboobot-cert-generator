@@ -15,7 +15,9 @@ beforeEach(() => {
   (fetch as jest.Mock).mockImplementation(async (url, options) => ({
     ok: true,
     json: async () => options?.method === 'POST' ? { token }
-      : url === '/api/agent/keys' ? { keys: [] } : { jobs: [] },
+      : url === '/api/agent/keys' ? { keys: [] }
+      : url === '/api/agent/stats' ? { scope: 'owner', days: 30, counts: { draft_created: 2, approved: 1, completed: 1, expired: 1 }, collected: 1, avgApproveMinutes: 12 }
+      : { jobs: [] },
   }));
 });
 

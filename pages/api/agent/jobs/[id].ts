@@ -6,6 +6,7 @@ import { pipeline } from 'stream/promises';
 import { principal, respondError } from '@/lib/agent/auth';
 import { approveJob, retryJob, expireJob, ownedJob, describeJob, jobDir, type Manifest } from '@/lib/agent/jobs';
 import { AgentError } from '@/lib/agent/input';
+import { recordAgentEvent } from '@/lib/agent/analytics';
 import { isWorkers, cloudflare } from '@/lib/server/cloudflare';
 import type { WorkerCheckpoint } from '@/lib/agent/worker-jobs';
 import { Readable } from 'stream';
@@ -17,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   res.setHeader('Cache-Control', 'private, no-store');
   try {
     const approving = req.method === 'POST' && req.body?.action === 'approve';
-    const ownerId = await principal(req, res, req.method === 'GET' ? 'certificates:read' : 'certificates:write', approving);
+    const { ownerId, keyId } = await principal(req, res, req.method === 'GET' ? 'certificates:read' : 'certificates:write', approving);
     if (typeof req.query.id !== 'string') throw new AgentError('Job id required');
     const id = req.query.id;
     if (req.method === 'POST') {
@@ -32,6 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (req.query.artifact === 'input') {
       res.setHeader('Content-Disposition', 'attachment; filename="certificate-inputs.json"');
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      await recordAgentEvent(ownerId, 'artifact_served', { jobId: id, keyId, category: 'input' });
       return res.json({ inputHash: job.inputHash, rendererVersion: job.rendererVersion, input: job.input });
     }
     if (isWorkers) {
@@ -48,6 +50,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (req.query.artifact === 'manifest') {
           res.setHeader('Content-Disposition', 'attachment; filename="manifest.json"');
           res.setHeader('X-Content-Type-Options', 'nosniff');
+          await recordAgentEvent(ownerId, 'artifact_served', { jobId: id, keyId, category: 'manifest' });
           return res.json(manifest);
         }
         if (req.query.artifact === 'zip') {
@@ -66,6 +69,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Content-Disposition', `${req.query.artifact === 'sample' ? 'inline' : 'attachment'}; filename="${filename}"`);
       await pipeline(Readable.fromWeb(object.body as unknown as ReadableStream), res);
+      await recordAgentEvent(ownerId, 'artifact_served', { jobId: id, keyId, category: String(req.query.artifact) });
       return;
     }
     let filePath: string;
@@ -95,6 +99,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Disposition', `${req.query.artifact === 'sample' ? 'inline' : 'attachment'}; filename="${filename}"`);
     await pipeline(createReadStream(filePath), res);
+    await recordAgentEvent(ownerId, 'artifact_served', { jobId: id, keyId, category: String(req.query.artifact) });
   } catch (e) {
     if (res.headersSent) { res.destroy(); return; }
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return res.status(503).json({ error: 'Artifact storage is unavailable; no incomplete batch will be substituted' });

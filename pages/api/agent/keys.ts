@@ -6,7 +6,7 @@ import { AgentError } from '@/lib/agent/input';
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader('Cache-Control', 'private, no-store');
   try {
-    const ownerId = await principal(req, res, 'certificates:read', true);
+    const { ownerId } = await principal(req, res, 'certificates:read', true);
     if (req.method === 'GET') {
       const keys = await prisma.agentKey.findMany({ where: { ownerId }, select: { id: true, label: true, scopes: true, expiresAt: true, lastUsedAt: true, revokedAt: true }, orderBy: { createdAt: 'desc' } });
       return res.json({ keys });
