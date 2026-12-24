@@ -12,46 +12,95 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
+# Lint and Jest, the Node build and the Cloudflare build run as parallel jobs.
+# They used to run one after another in a single job, where the two builds
+# took over half the wall time. The required check `test (22.x)` waits for all
+# three and fails unless every one succeeded.
 jobs:
-  test:
+  lint-and-jest:
     runs-on: ubuntu-latest
-
-    strategy:
-      matrix:
-        node-version: [22.x]
-
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        
-    - name: Use Node.js ${{ matrix.node-version }}
+
+    - name: Use Node.js 22.x
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
-        node-version: ${{ matrix.node-version }}
+        node-version: 22.x
         cache: 'npm'
-        
+
     - name: Install dependencies
       run: npm ci
 
     - name: Run linting
       run: npm run lint
 
-    # Tests need the generated client and a fresh browser worker, not a Next
-    # build. Later builds reuse webpack's local cache, never a previous bundle.
+    # Tests need the generated client and a fresh browser worker, not a Next build.
     - name: Prepare test prerequisites
       run: npx prisma generate && npm run build:worker
-      
+
     - name: Run tests
       run: npm test
 
-    # Both builds remain required and sequential: their runtime/persistence
-    # settings differ, and both write .next. Keep builds outside Jest.
+  # Node and Workers builds inline different runtime/persistence settings, so
+  # both stay required. Separate jobs also keep their .next directories apart.
+  build-node:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Use Node.js 22.x
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 22.x
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm ci
+
     - name: Build Node application
       run: npm run build
 
-    # Package locally without credentials. This does not create resources or
-    # publish a Worker; deployment remains a separately authorised operation.
+  build-cloudflare:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Use Node.js 22.x
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 22.x
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm ci
+
     - name: Build Cloudflare Worker
       run: npm run build:cloudflare
 
+    # Package locally without credentials. This does not create resources or
+    # publish a Worker; deployment remains a separately authorised operation.
     - name: Validate Cloudflare package
       run: npx wrangler deploy --dry-run --outdir /tmp/bamboobot-worker
+
+  # Keeps the required check name. `always()` stops a failed or cancelled
+  # dependency from turning this job into a skip, which would count as passing.
+  test:
+    needs: [lint-and-jest, build-node, build-cloudflare]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    # The matrix only produces the check name `test (22.x)`; the jobs above use Node 22.
+    strategy:
+      matrix:
+        node-version: [22.x]
+    steps:
+    - name: Require every check to pass
+      env:
+        RESULTS: ${{ join(needs.*.result, ' ') }}
+      run: |
+        echo "lint-and-jest, build-node, build-cloudflare: $RESULTS"
+        for result in $RESULTS; do
+          [ "$result" = success ] || exit 1
+        done
